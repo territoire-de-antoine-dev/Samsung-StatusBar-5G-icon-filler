@@ -77,10 +77,11 @@ public final class Hook implements IXposedHookInitPackageResources, IXposedHookL
             ArrayList<String> catalog=new ArrayList<>(sources);
             java.util.Map<String,ArrayList<String>> allowedByGroup=new java.util.HashMap<>();
             java.util.Map<String,String> sourceByGroup=new java.util.HashMap<>();
+            IconCatalog.ChoiceIndex mixIndex=config.getInt("schema",0)>=7?new IconCatalog.ChoiceIndex(catalog):null;
             if(!"original".equals(carrier))for(String group:IconCatalog.GROUPS){
                 String source=config.getInt("schema",0)>=6?config.getString("source_"+group,carrier):carrier;
                 if(!IconSelection.knownSource(source))continue;
-                sourceByGroup.put(group,source);allowedByGroup.put(group,IconCatalog.choices(catalog,source,group));
+                sourceByGroup.put(group,source);allowedByGroup.put(group,mixIndex==null?IconCatalog.choices(catalog,source,group):IconSelection.allowed(mixIndex,source,group));
             }
             boolean migrated=config.getInt("schema",0)<(RegionalProfiles.documented(carrier)?5:4);
             ArrayList<Integer> ids = new ArrayList<>();

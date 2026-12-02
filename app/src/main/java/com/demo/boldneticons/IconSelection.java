@@ -18,16 +18,22 @@ final class IconSelection {
         for(int i=0;i<IconCatalog.CARRIERS.length;i++)if(IconCatalog.CARRIERS[i].equals(carrier))return IconCatalog.LABELS[i];
         return carrier;
     }
+    // Roaming remains a separate category; do not offer signal, activity or emergency glyphs.
+    static ArrayList<String> allowed(IconCatalog.ChoiceIndex index,String source,String group){
+        java.util.LinkedHashSet<String> out=new java.util.LinkedHashSet<>(index.get(source,group));
+        if(!"roaming".equals(group))for(String other:IconCatalog.GROUPS)if(!"roaming".equals(other))out.addAll(index.get(source,other));
+        return new ArrayList<>(out);
+    }
     static ArrayList<IconSelection> options(IconCatalog.ChoiceIndex index,String group){
         ArrayList<IconSelection> out=new ArrayList<>();out.add(stock());
         for(String carrier:IconCatalog.CARRIERS){
             if(!knownSource(carrier))continue;
-            for(String n:index.get(carrier,group))out.add(new IconSelection(carrier,n,label(carrier)));
+            for(String n:allowed(index,carrier,group))out.add(new IconSelection(carrier,n,label(carrier)));
         }
         return out;
     }
     static boolean valid(IconCatalog.ChoiceIndex index,String group,String carrier,String name){
-        return name!=null&&!name.isEmpty()&&knownSource(carrier)&&index.get(carrier,group).contains(name);
+        return name!=null&&!name.isEmpty()&&knownSource(carrier)&&allowed(index,carrier,group).contains(name);
     }
     boolean matches(String query){
         String hay=(label+" "+carrier+" "+name).toLowerCase(Locale.ROOT);

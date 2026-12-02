@@ -69,7 +69,7 @@ public final class MainActivity extends Activity {
         export=new Button(this);export.setText("Exporter les icônes natives (ZIP)");export.setEnabled(false);add(root,export,4);
         export.setOnClickListener(v->{Intent i=new Intent(Intent.ACTION_CREATE_DOCUMENT);i.setType("application/zip");i.addCategory(Intent.CATEGORY_OPENABLE);i.putExtra(Intent.EXTRA_TITLE,"Samsung-carrier-icons.zip");startActivityForResult(i,EXPORT);});
         Button refresh=new Button(this);refresh.setText("Actualiser le catalogue");add(root,refresh,4);refresh.setOnClickListener(v->loadCatalog(true));
-        add(root,text("Catalogue 3.9 : profils CSC issus des firmwares S23 extraits. Singtel, StarHub et M1 : aucun style distinct établi ; KDDI et SoftBank : CSC non extraits. Les profils vérifiés utilisent les ressources natives locales, sans substitution générique. Activez le module pour SystemUI dans LSPosed. Après application, redémarrez normalement l’appareil pour charger le style.",14),16);
+        add(root,text("Catalogue 3.9.1 : profils CSC issus des firmwares S23 extraits. Singtel, StarHub et M1 : aucun style distinct établi ; KDDI et SoftBank : CSC non extraits. Les profils vérifiés utilisent les ressources natives locales, sans substitution générique. Activez le module pour SystemUI dans LSPosed. Après application, redémarrez normalement l’appareil pour charger le style.",14),16);
         loadCatalog(false);
     }
     private static String canonical(String c){return RegionalProfiles.supported(c);}
@@ -132,7 +132,7 @@ public final class MainActivity extends Activity {
         if("original".equals(carrier)){add(details,text("Icônes système d’origine. Le masquage des flèches reste indépendant.",15),4);apply.setEnabled(ready);return;}
         if(RegionalProfiles.documented(carrier))add(details,text(RegionalProfiles.description(carrier),14),6);
         add(details,text("Personnaliser chaque réseau",20),8);
-        add(details,text("Touchez une ligne pour rechercher une icône de n’importe quel opérateur. Les choix modifient uniquement le dessin affiché.",14),4);
+        add(details,text("Touchez une ligne pour choisir une icône de n’importe quel opérateur et type de données (par exemple 5GE sur 4G). Affichage cosmétique : le réseau réel ne change pas.",14),4);
         int unavailable=0;
         for(int i=0;i<IconCatalog.GROUPS.length;i++){
             String group=IconCatalog.GROUPS[i];
@@ -173,7 +173,7 @@ public final class MainActivity extends Activity {
     }
     private void openPicker(String label,String group,ArrayList<IconSelection> all,Button button,ImageView image){
         LinearLayout panel=column();panel.setPadding(dp(16),dp(4),dp(16),dp(8));
-        EditText search=new EditText(this);search.setSingleLine(true);search.setHint("Rechercher un opérateur ou une icône");
+        EditText search=new EditText(this);search.setSingleLine(true);search.setHint("Ex. AT&T, 5GE, Docomo, LTE");
         add(panel,search,4);
         ListView list=new ListView(this);list.setDividerHeight(dp(1));
         panel.addView(list,new LinearLayout.LayoutParams(-1,dp(360)));
@@ -233,7 +233,7 @@ public final class MainActivity extends Activity {
     private void updateApply(){if(apply!=null)apply.setEnabled(ready);}
     private void save(){
         if(!ready||loading)return;
-        SharedPreferences.Editor edit=prefs.edit().putInt("schema",6).putString("carrier",carrier)
+        SharedPreferences.Editor edit=prefs.edit().putInt("schema",7).putString("carrier",carrier)
             .putString("catalogKey",catalogKey).putString("sources",android.text.TextUtils.join(",",names))
             .putBoolean("reserve",reserve.isChecked()).putBoolean("hideArrows",hideArrows.isChecked())
             .putBoolean("forceAdvanced",forceAdvanced.isEnabled()&&forceAdvanced.isChecked())
