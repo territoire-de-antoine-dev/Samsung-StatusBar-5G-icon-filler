@@ -48,11 +48,11 @@ public final class MainActivity extends Activity {
         ScrollView scroll=new ScrollView(this);scroll.setFillViewport(true);
         root=column();root.setPadding(dp(20),dp(24),dp(20),dp(28));scroll.addView(root);setContentView(scroll);
         TextView title=text("Style réseau mobile",30);title.setTypeface(null,android.graphics.Typeface.BOLD);add(root,title,0);
-        add(root,text("Sélectionnez le profil graphique natif Samsung. Aucun bitmap redimensionné ni changement de CSC.",16),8);
+        add(root,text("Choisissez les icônes réseau natives : 2G, 3G, 4G, LTE, 5G et itinérance. Le réseau réel ne change pas.",16),8);
         status=text("Recherche des ressources Samsung SystemUI…",14);add(root,status,20);
         options=column();add(root,options,12);
         details=column();add(root,details,16);
-        reserve=new CheckBox(this);reserve.setChecked(false);
+        reserve=new CheckBox(this);reserve.setText("Réserver de l’espace pour les flèches de trafic");reserve.setChecked(prefs.getBoolean("reserve",true));add(root,reserve,12);
         hideArrows=new CheckBox(this);hideArrows.setText("Masquer les flèches de trafic mobile");hideArrows.setChecked(prefs.getBoolean("hideArrows",false));add(root,hideArrows,8);
         reserve.setEnabled(!hideArrows.isChecked());hideArrows.setOnCheckedChangeListener((v,checked)->reserve.setEnabled(!checked));
         forceAdvanced=new CheckBox(this);forceAdvanced.setText("Style 5G avancée sur toute connexion 5G (cosmétique)");forceAdvanced.setChecked(prefs.getBoolean("forceAdvanced",false));add(root,forceAdvanced,8);
@@ -63,12 +63,12 @@ public final class MainActivity extends Activity {
         Button restore=new Button(this);restore.setText("Restaurer entièrement le style système");add(root,restore,4);restore.setOnClickListener(v->restore());
         export=new Button(this);export.setText("Exporter les icônes natives (ZIP)");export.setEnabled(false);add(root,export,4);
         export.setOnClickListener(v->{Intent i=new Intent(Intent.ACTION_CREATE_DOCUMENT);i.setType("application/zip");i.addCategory(Intent.CATEGORY_OPENABLE);i.putExtra(Intent.EXTRA_TITLE,"Samsung-carrier-icons.zip");startActivityForResult(i,EXPORT);});
-        add(root,text("Les styles disponibles dépendent du firmware. Activez le module pour SystemUI dans LSPosed. Après application, redémarrez normalement l’appareil pour charger le style.",14),16);
+        add(root,text("Seuls les profils avec de véritables ressources détectées sont proposés. Les profils absents ne sont pas simulés. Activez le module pour SystemUI dans LSPosed. Après application, redémarrez normalement l’appareil pour charger le style.",14),16);
         new Thread(()->{
             try {
                 system=getPackageManager().getResourcesForApplication(IconCatalog.SYSTEMUI);
                 names=IconCatalog.discover(system);
-                runOnUiThread(()->{ready=true;status.setText(names.size()+" ressources réseau trouvées dans SystemUI");export.setEnabled(!names.isEmpty());drawOptions();showDetails();});
+                runOnUiThread(()->{ready=true;if(!carrier.equals("original")&&countStyles(carrier)==0)carrier="original";status.setText(names.size()+" ressources réseau trouvées dans SystemUI");export.setEnabled(!names.isEmpty());drawOptions();showDetails();});
             }catch(Throwable e){runOnUiThread(()->{status.setText("Lecture de SystemUI impossible : "+e.getClass().getSimpleName());ready=true;drawOptions();showDetails();});}
         }).start();
     }
@@ -77,12 +77,13 @@ public final class MainActivity extends Activity {
         options.removeAllViews();
         for(int i=0;i<IconCatalog.CARRIERS.length;i++){
             final String c=IconCatalog.CARRIERS[i]; boolean selected=c.equals(carrier);
+            if(!c.equals("original")&&countStyles(c)==0)continue;
             ArrayList<String> a=choices(c,false),b=choices(c,true);
             LinearLayout row=new LinearLayout(this);row.setGravity(Gravity.CENTER_VERTICAL);row.setPadding(dp(14),dp(12),dp(14),dp(12));
             GradientDrawable shape=bg(selected?0x223f73eb:0x12888888,20);if(selected)shape.setStroke(dp(2),BLUE);row.setBackground(shape);
             RadioButton radio=new RadioButton(this);radio.setChecked(selected);radio.setClickable(false);radio.setFocusable(false);row.addView(radio);
             LinearLayout body=column();TextView name=text(IconCatalog.LABELS[i],19);name.setTypeface(null,android.graphics.Typeface.BOLD);body.addView(name);
-            body.addView(text(c.equals("original")?"Restaurer le style système":"Profil natif SystemUI • "+countStyles(c)+" familles de ressources détectées",13));
+            body.addView(text(c.equals("original")?"Restaurer le style système":countStyles(c)+" familles réseau disponibles",13));
             row.addView(body,new LinearLayout.LayoutParams(0,-2,1));
             if(!a.isEmpty()&&system!=null){ImageView image=new ImageView(this);image.setBackground(bg(0xff263342,9));image.setPadding(dp(8),dp(6),dp(8),dp(6));row.addView(image,new LinearLayout.LayoutParams(dp(64),dp(42)));preview(image,a.get(0));}
             row.setOnClickListener(v->{carrier=c;drawOptions();showDetails();});add(options,row,8);
@@ -93,10 +94,13 @@ public final class MainActivity extends Activity {
         details.removeAllViews();pickers.clear();
         forceAdvanced.setEnabled(!"original".equals(carrier));
         if("original".equals(carrier)){add(details,text("Icônes système d’origine. Le masquage des flèches reste indépendant.",15),4);apply.setEnabled(ready);return;}
-        add(details,text("Profil natif : Samsung choisit ses propres icônes, dimensions et barres de signal. Si la table opérateur est incompatible, l’affichage système est conservé.",15),4);
-        int five=0;if(system!=null)for(int level=0;level<=5;level++)if(IconCatalog.id(system,"stat_sys_signal_5level_"+level)!=0)five++;
-        add(details,text("Barres Samsung à cinq niveaux : "+five+"/6 ressources détectées. Le niveau réel et les états d’urgence restent inchangés.",14),8);
-        add(details,text("La compatibilité de la sélection native est consignée dans les journaux LSPosed [VzwIcons].",13),8);
+        for(int i=0;i<IconCatalog.GROUPS.length;i++){
+            String group=IconCatalog.GROUPS[i];
+            pickers.put(group,makePicker(IconCatalog.GROUP_LABELS[i],group));
+        }
+        int signalCount=0;for(String n:names)if(IconCatalog.signalKey(n)!=null&&carrier.equals(IconCatalog.carrier(n)))signalCount++;
+        if("chn".equals(carrier)){int complete=0;for(int l=0;l<=5;l++)if(names.contains("stat_sys_signal_5level_"+l)&&names.contains("stat_sys_signal_w16_chn_"+l))complete++;add(details,text("Barres CHN natives : "+complete+"/6 niveaux correspondants. Remplacement seulement si la série est complète.",14),8);}
+        add(details,text(signalCount==0?"Barres de réception : aucune variante opérateur native détectée, style Samsung conservé.":"Barres de réception : "+signalCount+" ressources opérateur détectées. Seules les séries de niveaux compatibles sont utilisées.",14),12);
         updateApply();
     }
     private Spinner makePicker(String label,String group){
@@ -108,7 +112,8 @@ public final class MainActivity extends Activity {
         row.addView(spinner,new LinearLayout.LayoutParams(0,-2,1));add(details,row,5);
         if(entries.size()==1)add(details,text("Aucune ressource native correspondante trouvée.",13),4);
         String stored=carrier.equals(prefs.getString("carrier",""))?prefs.getString("style_"+group,group.equals("5g")?prefs.getString("normal",""):group.equals("5g_adv")?prefs.getString("enhanced",""):""):"";
-        spinner.setSelection(stored.isEmpty()?(entries.size()>1?1:0):Math.max(0,entries.indexOf(stored)));
+        boolean hasStored=carrier.equals(prefs.getString("carrier",""))&&prefs.getInt("schema",0)>=4&&prefs.contains("style_"+group);
+        spinner.setSelection(hasStored?Math.max(0,entries.indexOf(stored)):(entries.contains(stored)&&!stored.isEmpty()?entries.indexOf(stored):entries.size()>1?1:0));
         spinner.setOnItemSelectedListener(new android.widget.AdapterView.OnItemSelectedListener(){
             @Override public void onItemSelected(AdapterView<?> p,View v,int pos,long id){preview(image,pos==0?"":entries.get(pos));updateApply();}
             @Override public void onNothingSelected(AdapterView<?> p){preview(image,"");}
@@ -127,7 +132,7 @@ public final class MainActivity extends Activity {
     private void updateApply(){if(apply!=null)apply.setEnabled(ready);}
     private void save(){
         ArrayList<String> sources=new ArrayList<>();for(String n:names)if(IconCatalog.network(n))sources.add(n);
-        SharedPreferences.Editor edit=prefs.edit().putString("carrier",carrier)
+        SharedPreferences.Editor edit=prefs.edit().putInt("schema",4).putString("carrier",carrier)
             .putString("sources",android.text.TextUtils.join(",",sources))
             .putBoolean("reserve",reserve.isChecked()).putBoolean("hideArrows",hideArrows.isChecked())
             .putBoolean("forceAdvanced",forceAdvanced.isEnabled()&&forceAdvanced.isChecked())
@@ -142,7 +147,7 @@ public final class MainActivity extends Activity {
             .setNegativeButton("Annuler",null).setPositiveButton("Restaurer",(d,w)->{
                 boolean restart=autoRestart.isChecked();
                 if(!prefs.edit().clear().commit()){status.setText("Restauration impossible.");return;}
-                carrier="original";hideArrows.setChecked(false);forceAdvanced.setChecked(false);reserve.setChecked(false);autoRestart.setChecked(false);
+                carrier="original";hideArrows.setChecked(false);forceAdvanced.setChecked(false);reserve.setChecked(true);autoRestart.setChecked(false);
                 drawOptions();showDetails();refreshSystem(restart);
             }).show();
     }

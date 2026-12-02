@@ -23,6 +23,7 @@ public final class ConfigProvider extends ContentProvider {
             throw new SecurityException("Only SystemUI may read the style");
         SharedPreferences p = c.getSharedPreferences(PREFS, Context.MODE_PRIVATE);
         Bundle b = new Bundle();
+        b.putInt("schema",p.getInt("schema",0));
         b.putString("carrier",p.getString("carrier","original"));
         b.putString("normal",p.getString("normal",""));
         b.putString("enhanced",p.getString("enhanced",""));

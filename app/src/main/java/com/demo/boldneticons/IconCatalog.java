@@ -12,8 +12,8 @@ import java.util.TreeSet;
 
 final class IconCatalog {
     static final String SYSTEMUI = "com.android.systemui";
-    static final String[] CARRIERS = {"original", "att", "vzw", "tmo"};
-    static final String[] LABELS = {"Samsung (origine)", "AT&T", "Verizon", "T-Mobile"};
+    static final String[] CARRIERS = {"original", "att", "vzw", "tmo", "kt", "chn", "dcm", "kdi", "sbm", "skc", "luc", "tgy", "bri", "sin", "sth", "m1", "rwc", "bmc", "tls"};
+    static final String[] LABELS = {"Samsung (origine)", "AT&T", "Verizon", "T-Mobile", "KT — Corée", "CHN — Chine", "DCM — Docomo", "KDI — KDDI", "SBM — SoftBank", "SKC — SK Telecom", "LUC — LG U+", "TGY — Hong Kong", "BRI — Taïwan", "SIN — Singtel", "STH — StarHub", "M1", "RWC — Rogers", "BMC — Bell", "TLS — Telus"};
     static final String[] ANCHORS = {"stat_sys_data_connected_5g", "stat_sys_data_connected_5g_vzw",
         "stat_sys_data_connected_5g_att", "stat_sys_data_connected_5g_tmo",
         "stat_sys_data_connected_4g", "stat_sys_data_connected_lte", "ic_5g_mobiledata",
@@ -26,10 +26,13 @@ final class IconCatalog {
         if (n.matches(".*(?:^|_)(?:att|at_t)(?:_|$).*") || n.contains("att5g")) return "att";
         if (n.contains("verizon") || n.matches(".*(?:^|_)(?:vzw|vzn)(?:_|$).*")) return "vzw";
         if (n.contains("tmobile") || n.contains("t_mobile") || n.matches(".*(?:^|_)(?:tmo|tmb)(?:_|$).*")) return "tmo";
+        if(token(n,"kt|ktt|ktc"))return "kt";
+        if(token(n,"chn"))return "chn";
+        for(String code:new String[]{"dcm","kdi","sbm","skc","luc","tgy","bri","sin","sth","m1","rwc","bmc","tls"})if(token(n,code))return code;
         return "original";
     }
-    static final String[] GROUPS={"5g","5g_adv","lte","lte_plus","4g","4g_plus","hplus","h","3g","2g","1x","e","g","roaming"};
-    static final String[] GROUP_LABELS={"5G","5G avancée (UW / UC / +)","LTE","LTE+","4G","4G+","H+","H","3G","2G","1x / 1xRTT","E (EDGE)","G (GPRS)","Itinérance"};
+    static final String[] GROUPS={"5g","5g_adv","5g_available","lte","lte_plus","4g","4g_plus","hplus","h","3g","2g","1x","e","g","roaming"};
+    static final String[] GROUP_LABELS={"5G","5G avancée (UW / UC / + / A)","5G disponible (contour natif)","LTE","LTE+","4G","4G+","H+","H","3G","2G","1x / 1xRTT","E (EDGE)","G (GPRS)","Itinérance"};
     static boolean token(String n,String regex) {
         return java.util.regex.Pattern.compile("(?:^|_)(?:"+regex+")(?:_|$)").matcher(n).find();
     }
@@ -43,6 +46,8 @@ final class IconCatalog {
         if(n.contains("activity")||n.contains("traffic")||n.contains("arrow")) return "";
         if(token(n,"roaming|roam") && !token(n,"5g|4g|lte|3g|2g|h|hplus|e|g|1x")) return "roaming";
         if(token(n,"5ge|5g_e|5g_evolution")) return "lte";
+        if(token(n,"5ga|5g_advanced|5g_a"))return "5g_adv";
+        if(token(n,"5g")&&token(n,"available"))return "5g_available";
         if(token(n,"5g|5guw|5guwb|5guc|5gplus|5gmmwave|5gadvanced")) return enhanced(n)?"5g_adv":"5g";
         if(token(n,"lte|lteplus|lteca|lte_a")) return token(n,"plus|ca|advanced|lteplus|lteca|lte_a")?"lte_plus":"lte";
         if(token(n,"4g|4gplus|4gca")) return token(n,"plus|ca|4gplus|4gca")?"4g_plus":"4g";
@@ -62,10 +67,10 @@ final class IconCatalog {
             && token(n,"activity|traffic|arrow|arrows|in|out|inout|in_out|out_in|updown") && group(n).isEmpty()
             && !token(n,"disabled|disconnected|cross|blocked|off|no|none");
     }
-    static boolean network(String n){return !group(n).isEmpty()||activity(n)||signalKey(n)!=null||n.matches("stat_sys_signal_5level_[0-5]");}
+    static boolean network(String n){return !group(n).isEmpty()||activity(n)||signalKey(n)!=null||n.matches("stat_sys_signal_(?:5level|w16_chn)_[0-5]");}
     // Only explicit numbered cellular strength assets, never emergency or no-service indicators.
     static String signalKey(String name){
-        String n=name.toLowerCase(Locale.ROOT).replaceAll("_(?:att|at_t|vzw|vzn|verizon|tmo|tmb|tmobile|t_mobile)(?=_|$)","");
+        String n=name.toLowerCase(Locale.ROOT).replaceAll("_(?:att|at_t|vzw|vzn|verizon|tmo|tmb|tmobile|t_mobile|kt|ktt|ktc|chn|dcm|kdi|sbm|skc|luc|tgy|bri|sin|sth|m1|rwc|bmc|tls)(?=_|$)","");
         return n.matches("(?:stat_sys_signal|stat_sys_mobile_signal|ic_mobile_signal)_[1-5](?:_fully)?")?n:null;
     }
     static String signalFamily(String key){return key.replaceFirst("_[1-5](?=_|$)","_LEVEL");}
@@ -80,9 +85,9 @@ final class IconCatalog {
     }
     static boolean usable(String n){
         String g=group(n);
-        if(g.isEmpty()||token(n,"disabled|disconnected|cross|available|blocked|off|no|none|activity|traffic|arrow|arrows|in|out|inout"))return false;
+        if(g.isEmpty()||(!g.equals("5g_available")&&token(n,"available"))||token(n,"disabled|disconnected|cross|blocked|off|no|none|activity|traffic|arrow|arrows|in|out|inout"))return false;
         if(!g.equals("roaming")&&token(n,"roam|roaming"))return false;
-        return g.equals("roaming")||n.startsWith("stat_sys_data_connected_")||n.startsWith("stat_sys_data_type_")||n.startsWith("ic_")||n.startsWith("stat_sys_mobile_type_");
+        return g.equals("roaming")||n.startsWith("stat_sys_data_connected_")||n.startsWith("stat_sys_data_fully_connected_")||n.startsWith("stat_sys_data_type_")||n.startsWith("ic_")||n.startsWith("stat_sys_mobile_type_");
     }
     static boolean connected5g(String n){return usable(n)&&(group(n).equals("5g")||group(n).equals("5g_adv"));}
     static ArrayList<String> discover(Resources r) {
@@ -112,11 +117,17 @@ final class IconCatalog {
         for(String prefix:Arrays.asList("stat_sys_signal_","stat_sys_mobile_signal_","ic_mobile_signal_"))for(int level=1;level<=5;level++)for(String suffix:Arrays.asList("","_att","_vzw","_tmo","_tmb","_verizon","_tmobile"))for(String state:Arrays.asList("","_fully")){
             for(String n:Arrays.asList(prefix+level+state+suffix,prefix+level+suffix+state))if(id(r,n)!=0)names.add(n);
         }
+        for(int level=0;level<=5;level++)for(String family:Arrays.asList("5level","w16_chn")){String n="stat_sys_signal_"+family+"_"+level;if(id(r,n)!=0)names.add(n);}
         return new ArrayList<>(names);
     }
     static ArrayList<String> choices(ArrayList<String> names,String carrier,String group){
         ArrayList<String> out=new ArrayList<>();
         for(String n:names)if(carrier(n).equals(carrier)&&usable(n)&&group(n).equals(group))out.add(n);
+        // Native Samsung carrier mappings: Verizon LTE uses its 4G LTE glyph; AT&T LTE+ uses LTE.
+        if(out.isEmpty()&&((carrier.equals("vzw")&&(group.equals("lte")||group.equals("lte_plus")||group.equals("4g_plus")))||((carrier.equals("att")||carrier.equals("tmo"))&&group.equals("lte_plus")))){
+            String target=carrier.equals("vzw")?"4g":"lte";
+            for(String n:names)if(carrier(n).equals(carrier)&&usable(n)&&group(n).equals(target))out.add(n);
+        }
         out.sort((a,b)->{int x=score(a),y=score(b);return x==y?a.compareTo(b):Integer.compare(x,y);});
         return out;
     }
