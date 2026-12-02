@@ -34,7 +34,7 @@ public final class MainActivity extends Activity {
     private final java.util.concurrent.ExecutorService previews=java.util.concurrent.Executors.newSingleThreadExecutor();
     private final android.util.LruCache<String,Bitmap> previewCache=new android.util.LruCache<String,Bitmap>(4*1024*1024){@Override protected int sizeOf(String key,Bitmap value){return value.getByteCount();}};
     private CheckBox reserve, hideArrows, forceAdvanced, autoRestart;
-    private final Map<String,Spinner> pickers=new LinkedHashMap<>();
+    private final Map<String,IconSelection> selections=new LinkedHashMap<>();
     private SharedPreferences prefs;
     private Resources system;
     private ArrayList<String> names=new ArrayList<>();
@@ -69,7 +69,7 @@ public final class MainActivity extends Activity {
         export=new Button(this);export.setText("Exporter les icônes natives (ZIP)");export.setEnabled(false);add(root,export,4);
         export.setOnClickListener(v->{Intent i=new Intent(Intent.ACTION_CREATE_DOCUMENT);i.setType("application/zip");i.addCategory(Intent.CATEGORY_OPENABLE);i.putExtra(Intent.EXTRA_TITLE,"Samsung-carrier-icons.zip");startActivityForResult(i,EXPORT);});
         Button refresh=new Button(this);refresh.setText("Actualiser le catalogue");add(root,refresh,4);refresh.setOnClickListener(v->loadCatalog(true));
-        add(root,text("Catalogue 3.8 : profils CSC issus des firmwares S23 extraits. Singtel, StarHub et M1 : aucun style distinct établi ; KDDI et SoftBank : CSC non extraits. Les profils vérifiés utilisent les ressources natives locales, sans substitution générique. Activez le module pour SystemUI dans LSPosed. Après application, redémarrez normalement l’appareil pour charger le style.",14),16);
+        add(root,text("Catalogue 3.9 : profils CSC issus des firmwares S23 extraits. Singtel, StarHub et M1 : aucun style distinct établi ; KDDI et SoftBank : CSC non extraits. Les profils vérifiés utilisent les ressources natives locales, sans substitution générique. Activez le module pour SystemUI dans LSPosed. Après application, redémarrez normalement l’appareil pour charger le style.",14),16);
         loadCatalog(false);
     }
     private static String canonical(String c){return RegionalProfiles.supported(c);}
@@ -87,7 +87,7 @@ public final class MainActivity extends Activity {
                     if(isDestroyed())return;
                     system=r;names=found;index=prepared;catalogKey=store.key;
                     previewCache.evictAll();loading=false;ready=true;
-                    if(!carrier.equals("original")&&countStyles(carrier)==0)carrier="original";
+                    if(!carrier.equals("original")&&!IconSelection.CUSTOM.equals(carrier)&&countStyles(carrier)==0)carrier="original";
                     status.setText(names.size()+" ressources réseau locales");
                     export.setEnabled(!names.isEmpty());drawOptions();showDetails();
                 });
@@ -110,13 +110,13 @@ public final class MainActivity extends Activity {
         options.removeAllViews();rows.clear();radios.clear();
         for(int i=0;i<IconCatalog.CARRIERS.length;i++){
             final String c=IconCatalog.CARRIERS[i]; if(!canonical(c).equals(c))continue; boolean selected=c.equals(carrier);
-            if(!c.equals("original")&&countStyles(c)==0)continue;
+            if(!c.equals("original")&&!IconSelection.CUSTOM.equals(c)&&countStyles(c)==0)continue;
             ArrayList<String> a=choices(c,false);
             LinearLayout row=new LinearLayout(this);row.setGravity(Gravity.CENTER_VERTICAL);row.setPadding(dp(14),dp(12),dp(14),dp(12));
             GradientDrawable shape=bg(selected?0x223f73eb:0x12888888,20);if(selected)shape.setStroke(dp(2),BLUE);row.setBackground(shape);
             RadioButton radio=new RadioButton(this);radio.setChecked(selected);radio.setClickable(false);radio.setFocusable(false);row.addView(radio);
             LinearLayout body=column();TextView name=text(IconCatalog.LABELS[i],19);name.setTypeface(null,android.graphics.Typeface.BOLD);body.addView(name);
-            body.addView(text(c.equals("original")?"Restaurer le style système":countStyles(c)+" familles réseau disponibles"+(RegionalProfiles.canada(c)?" · style partagé Canada":RegionalProfiles.japan(c)?" · One Shaped":""),13));
+            body.addView(text(c.equals("original")?"Restaurer le style système":IconSelection.CUSTOM.equals(c)?"Choisir chaque icône indépendamment":countStyles(c)+" familles réseau disponibles"+(RegionalProfiles.canada(c)?" · style partagé Canada":RegionalProfiles.japan(c)?" · One Shaped":""),13));
             row.addView(body,new LinearLayout.LayoutParams(0,-2,1));
             if(!a.isEmpty()&&system!=null){ImageView image=new ImageView(this);image.setBackground(bg(0xff263342,9));image.setPadding(dp(8),dp(6),dp(8),dp(6));row.addView(image,new LinearLayout.LayoutParams(dp(64),dp(42)));preview(image,a.get(0));}
             if(RegionalProfiles.documented(c)&&system!=null){ArrayList<String> plus=choices(c,true);if(!plus.isEmpty()){ImageView image=new ImageView(this);image.setBackground(bg(0xff263342,9));image.setPadding(dp(6),dp(6),dp(6),dp(6));row.addView(image,new LinearLayout.LayoutParams(dp(54),dp(42)));preview(image,plus.get(0));}}
@@ -126,40 +126,86 @@ public final class MainActivity extends Activity {
     }
     private int countStyles(String c){return index==null?0:index.count(c);}
     private void showDetails(){
-        details.removeAllViews();pickers.clear();
+        details.removeAllViews();selections.clear();
         forceAdvanced.setEnabled(!"original".equals(carrier)&&!RegionalProfiles.singapore(carrier));
         if(RegionalProfiles.singapore(carrier))forceAdvanced.setChecked(false);
         if("original".equals(carrier)){add(details,text("Icônes système d’origine. Le masquage des flèches reste indépendant.",15),4);apply.setEnabled(ready);return;}
         if(RegionalProfiles.documented(carrier))add(details,text(RegionalProfiles.description(carrier),14),6);
+        add(details,text("Personnaliser chaque réseau",20),8);
+        add(details,text("Touchez une ligne pour rechercher une icône de n’importe quel opérateur. Les choix modifient uniquement le dessin affiché.",14),4);
         int unavailable=0;
         for(int i=0;i<IconCatalog.GROUPS.length;i++){
-            String group=IconCatalog.GROUPS[i];ArrayList<String> available=choices(carrier,group);
-            if(available.isEmpty()){unavailable++;continue;}
-            pickers.put(group,makePicker(IconCatalog.GROUP_LABELS[i],group,available));
+            String group=IconCatalog.GROUPS[i];
+            ArrayList<IconSelection> all=IconSelection.options(index,group);
+            if(all.size()<=1){unavailable++;continue;}
+            makePicker(IconCatalog.GROUP_LABELS[i],group,all);
         }
-        if(unavailable>0)add(details,text(unavailable+" familles sans variante : icônes système conservées.",13),8);
+        if(unavailable>0)add(details,text(unavailable+" familles sans variante locale : icônes système conservées.",13),8);
         int signalCount=0;for(String n:names)if(IconCatalog.signalKey(n)!=null&&carrier.equals(IconCatalog.carrier(n)))signalCount++;
         if("chn".equals(carrier)){int complete=0;for(int l=0;l<=5;l++)if(names.contains("stat_sys_signal_5level_"+l)&&names.contains("stat_sys_signal_w16_chn_"+l))complete++;add(details,text("Barres CHN natives : "+complete+"/6 niveaux correspondants. Remplacement seulement si la série est complète.",14),8);}
         add(details,text(signalCount==0?"Barres de réception : aucune variante opérateur native détectée, style Samsung conservé.":"Barres de réception : "+signalCount+" ressources opérateur détectées. Seules les séries de niveaux compatibles sont utilisées.",14),12);
         updateApply();
     }
-    private Spinner makePicker(String label,String group,ArrayList<String> available){
+    private void makePicker(String label,String group,ArrayList<IconSelection> all){
         add(details,text(label,18),12);
         LinearLayout row=new LinearLayout(this);row.setGravity(Gravity.CENTER_VERTICAL);
-        ImageView image=new ImageView(this);image.setBackground(bg(0xff263342,12));image.setPadding(dp(12),dp(10),dp(12),dp(10));row.addView(image,new LinearLayout.LayoutParams(dp(100),dp(62)));
-        Spinner spinner=new Spinner(this);ArrayList<String> entries=new ArrayList<>();entries.add("Conserver l’icône d’origine");entries.addAll(available);
-        ArrayAdapter<String> adapter=new ArrayAdapter<>(this,android.R.layout.simple_spinner_item,entries);adapter.setDropDownViewResource(android.R.layout.simple_spinner_dropdown_item);spinner.setAdapter(adapter);
-        row.addView(spinner,new LinearLayout.LayoutParams(0,-2,1));add(details,row,5);
-        if(entries.size()==1)add(details,text(RegionalProfiles.documented(carrier)?"Aucun changement documenté ou ressource locale absente.":"Aucune ressource native correspondante trouvée.",13),4);
-        String stored=carrier.equals(canonical(prefs.getString("carrier","")))?prefs.getString("style_"+group,group.equals("5g")?prefs.getString("normal",""):group.equals("5g_adv")?prefs.getString("enhanced",""):""):"";
-        boolean hasStored=carrier.equals(canonical(prefs.getString("carrier","")))&&prefs.getInt("schema",0)>=(RegionalProfiles.documented(carrier)?5:4)&&prefs.contains("style_"+group);
-        spinner.setSelection(hasStored?Math.max(0,entries.indexOf(stored)):(entries.contains(stored)&&!stored.isEmpty()?entries.indexOf(stored):entries.size()>1?1:0));
-        spinner.setOnItemSelectedListener(new android.widget.AdapterView.OnItemSelectedListener(){
-            @Override public void onItemSelected(AdapterView<?> p,View v,int pos,long id){preview(image,pos==0?"":entries.get(pos));updateApply();}
-            @Override public void onNothingSelected(AdapterView<?> p){preview(image,"");}
+        ImageView image=new ImageView(this);image.setBackground(bg(0xff263342,12));image.setPadding(dp(10),dp(8),dp(10),dp(8));
+        row.addView(image,new LinearLayout.LayoutParams(dp(82),dp(54)));
+        Button choose=new Button(this);choose.setAllCaps(false);choose.setGravity(Gravity.CENTER_VERTICAL|Gravity.START);
+        row.addView(choose,new LinearLayout.LayoutParams(0,-2,1));add(details,row,5);
+        IconSelection initial=IconSelection.stock();
+        boolean same=carrier.equals(canonical(prefs.getString("carrier","")));
+        boolean hasStored=same&&prefs.getInt("schema",0)>=(RegionalProfiles.documented(carrier)?5:4)&&prefs.contains("style_"+group);
+        String saved=same?prefs.getString("style_"+group,""):"";
+        String source=same?prefs.getString("source_"+group,carrier):carrier;
+        if(!hasStored){
+            ArrayList<String> defaults=choices(carrier,group);
+            if(!defaults.isEmpty()){saved=defaults.get(0);source=carrier;}
+        }
+        for(IconSelection option:all)if(option.name.equals(saved)&&option.carrier.equals(source)){initial=option;break;}
+        updateChoice(group,initial,choose,image);
+        choose.setOnClickListener(v->openPicker(label,group,all,choose,image));
+    }
+    private void updateChoice(String group,IconSelection choice,Button button,ImageView image){
+        selections.put(group,choice);
+        button.setText(choice.name.isEmpty()?choice.label:choice.label+"\n"+choice.shortName());
+        preview(image,choice.name);updateApply();
+    }
+    private void openPicker(String label,String group,ArrayList<IconSelection> all,Button button,ImageView image){
+        LinearLayout panel=column();panel.setPadding(dp(16),dp(4),dp(16),dp(8));
+        EditText search=new EditText(this);search.setSingleLine(true);search.setHint("Rechercher un opérateur ou une icône");
+        add(panel,search,4);
+        ListView list=new ListView(this);list.setDividerHeight(dp(1));
+        panel.addView(list,new LinearLayout.LayoutParams(-1,dp(360)));
+        ArrayList<IconSelection> filtered=new ArrayList<>(all);
+        BaseAdapter adapter=new BaseAdapter(){
+            @Override public int getCount(){return filtered.size();}
+            @Override public Object getItem(int position){return filtered.get(position);}
+            @Override public long getItemId(int position){return position;}
+            @Override public View getView(int position,View convertView,android.view.ViewGroup parent){
+                LinearLayout line;
+                if(convertView instanceof LinearLayout)line=(LinearLayout)convertView;
+                else{
+                    line=new LinearLayout(MainActivity.this);line.setGravity(Gravity.CENTER_VERTICAL);line.setPadding(dp(4),dp(8),dp(4),dp(8));
+                    ImageView thumb=new ImageView(MainActivity.this);thumb.setBackground(bg(0xff263342,8));thumb.setPadding(dp(6),dp(6),dp(6),dp(6));
+                    line.addView(thumb,new LinearLayout.LayoutParams(dp(64),dp(42)));
+                    TextView caption=text("",15);caption.setPadding(dp(12),0,0,0);line.addView(caption,new LinearLayout.LayoutParams(0,-2,1));
+                }
+                IconSelection opt=filtered.get(position);
+                ((TextView)line.getChildAt(1)).setText(opt.name.isEmpty()?opt.label:opt.label+"\n"+opt.shortName());
+                preview((ImageView)line.getChildAt(0),opt.name);
+                return line;
+            }
+        };
+        list.setAdapter(adapter);
+        android.app.AlertDialog dialog=new android.app.AlertDialog.Builder(this).setTitle(label+" — choisir une icône").setView(panel).setNegativeButton("Annuler",null).create();
+        search.addTextChangedListener(new android.text.TextWatcher(){
+            @Override public void beforeTextChanged(CharSequence s,int start,int count,int after){}
+            @Override public void onTextChanged(CharSequence s,int start,int before,int count){filtered.clear();for(IconSelection opt:all)if(opt.matches(s.toString()))filtered.add(opt);adapter.notifyDataSetChanged();}
+            @Override public void afterTextChanged(android.text.Editable e){}
         });
-
-        return spinner;
+        list.setOnItemClickListener((parent,view,position,id)->{updateChoice(group,filtered.get(position),button,image);dialog.dismiss();});
+        dialog.show();
     }
     private void preview(ImageView image,String name){
         final Resources r=system;final String key=catalogKey+"|"+name;
@@ -184,16 +230,15 @@ public final class MainActivity extends Activity {
         });
     }
     @Override protected void onDestroy(){previews.shutdownNow();super.onDestroy();}
-    private String selected(Spinner s){return s==null||s.getSelectedItemPosition()<=0?"":String.valueOf(s.getSelectedItem());}
     private void updateApply(){if(apply!=null)apply.setEnabled(ready);}
     private void save(){
         if(!ready||loading)return;
-        SharedPreferences.Editor edit=prefs.edit().putInt("schema",5).putString("carrier",carrier)
+        SharedPreferences.Editor edit=prefs.edit().putInt("schema",6).putString("carrier",carrier)
             .putString("catalogKey",catalogKey).putString("sources",android.text.TextUtils.join(",",names))
             .putBoolean("reserve",reserve.isChecked()).putBoolean("hideArrows",hideArrows.isChecked())
             .putBoolean("forceAdvanced",forceAdvanced.isEnabled()&&forceAdvanced.isChecked())
             .putBoolean("autoRestart",autoRestart.isChecked());
-        for(String group:IconCatalog.GROUPS)edit.putString("style_"+group,selected(pickers.get(group)));
+        for(String group:IconCatalog.GROUPS){IconSelection sel=selections.get(group);if(sel==null)sel=IconSelection.stock();edit.putString("style_"+group,sel.name).putString("source_"+group,sel.carrier); }
         if(edit.commit()){status.setText("Style enregistré.");refreshSystem(autoRestart.isChecked());}
         else status.setText("Impossible d’enregistrer le style.");
     }

@@ -76,7 +76,12 @@ public final class Hook implements IXposedHookInitPackageResources, IXposedHookL
             }catch(Exception e){sources.addAll(IconCatalog.discover(r));}
             ArrayList<String> catalog=new ArrayList<>(sources);
             java.util.Map<String,ArrayList<String>> allowedByGroup=new java.util.HashMap<>();
-            if(!"original".equals(carrier))for(String group:IconCatalog.GROUPS)allowedByGroup.put(group,IconCatalog.choices(catalog,carrier,group));
+            java.util.Map<String,String> sourceByGroup=new java.util.HashMap<>();
+            if(!"original".equals(carrier))for(String group:IconCatalog.GROUPS){
+                String source=config.getInt("schema",0)>=6?config.getString("source_"+group,carrier):carrier;
+                if(!IconSelection.knownSource(source))continue;
+                sourceByGroup.put(group,source);allowedByGroup.put(group,IconCatalog.choices(catalog,source,group));
+            }
             boolean migrated=config.getInt("schema",0)<(RegionalProfiles.documented(carrier)?5:4);
             ArrayList<Integer> ids = new ArrayList<>();
             ArrayList<Bitmap> images = new ArrayList<>();
@@ -108,7 +113,7 @@ public final class Hook implements IXposedHookInitPackageResources, IXposedHookL
                     }
                     if("original".equals(carrier))continue;
                     if(IconCatalog.signalKey(src)!=null){
-                        if(RegionalProfiles.documented(carrier))continue;
+                        if(RegionalProfiles.documented(carrier)||IconSelection.CUSTOM.equals(carrier))continue;
                         String match=IconCatalog.signalTarget(sources,src,carrier);
                         int to=IconCatalog.id(r,match);
                         if(to==0||from==to)continue;
@@ -138,7 +143,7 @@ public final class Hook implements IXposedHookInitPackageResources, IXposedHookL
                     boolean enlarge=!reserve&&!group.equals("roaming");
                     int desiredHeight=Math.round(12*r.getDisplayMetrics().density*ss);
                     // Verified regional glyphs retain native geometry and transparent padding.
-                    Bitmap fitted=RegionalProfiles.documented(carrier)?nativeImage:fit(nativeImage,w*ss,h*ss,reserve&&!group.equals("roaming"),enlarge,desiredHeight);
+                    Bitmap fitted=RegionalProfiles.documented(sourceByGroup.get(targetGroup))?nativeImage:fit(nativeImage,w*ss,h*ss,reserve&&!group.equals("roaming"),enlarge,desiredHeight);
                     if(enlarge)wideIcons.add(fitted);
                     fitted.setDensity(r.getDisplayMetrics().densityDpi*ss);
                     ids.add(from); images.add(fitted);
