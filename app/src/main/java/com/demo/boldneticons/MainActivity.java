@@ -97,6 +97,8 @@ public final class MainActivity extends Activity {
             String group=IconCatalog.GROUPS[i];
             pickers.put(group,makePicker(IconCatalog.GROUP_LABELS[i],group));
         }
+        int signalCount=0;for(String n:names)if(IconCatalog.signalKey(n)!=null&&carrier.equals(IconCatalog.carrier(n)))signalCount++;
+        add(details,text(signalCount==0?"Barres de réception : aucune variante opérateur native détectée, style Samsung conservé.":"Barres de réception : "+signalCount+" ressources opérateur détectées. Seules les séries de niveaux compatibles sont utilisées.",14),12);
         updateApply();
     }
     private Spinner makePicker(String label,String group){

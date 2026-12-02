@@ -62,7 +62,22 @@ final class IconCatalog {
             && token(n,"activity|traffic|arrow|arrows|in|out|inout|in_out|out_in|updown") && group(n).isEmpty()
             && !token(n,"disabled|disconnected|cross|blocked|off|no|none");
     }
-    static boolean network(String n){return !group(n).isEmpty()||activity(n);}
+    static boolean network(String n){return !group(n).isEmpty()||activity(n)||signalKey(n)!=null;}
+    // Only explicit numbered cellular strength assets, never emergency or no-service indicators.
+    static String signalKey(String name){
+        String n=name.toLowerCase(Locale.ROOT).replaceAll("_(?:att|at_t|vzw|vzn|verizon|tmo|tmb|tmobile|t_mobile)(?=_|$)","");
+        return n.matches("(?:stat_sys_signal|stat_sys_mobile_signal|ic_mobile_signal)_[1-5](?:_fully)?")?n:null;
+    }
+    static String signalFamily(String key){return key.replaceFirst("_[1-5](?=_|$)","_LEVEL");}
+    static String signalTarget(java.util.Collection<String> names,String src,String carrier){
+        String key=signalKey(src);if(key==null)return null;
+        String family=signalFamily(key);java.util.Set<String> levels=new java.util.HashSet<>(),targets=new java.util.HashSet<>();String result=null;
+        for(String n:names){String k=signalKey(n);if(k==null||!family.equals(signalFamily(k)))continue;
+            if(carrier(n).equals(carrier(src)))levels.add(k);
+            if(carrier(n).equals(carrier)){targets.add(k);if(k.equals(key))result=n;}
+        }
+        return levels.size()>=3&&levels.equals(targets)?result:null;
+    }
     static boolean usable(String n){
         String g=group(n);
         if(g.isEmpty()||token(n,"disabled|disconnected|cross|available|blocked|off|no|none|activity|traffic|arrow|arrows|in|out|inout"))return false;
@@ -93,6 +108,9 @@ final class IconCatalog {
                 String n = "stat_sys_data_connected_" + base + suffix;
                 if (id(r,n) != 0) names.add(n);
             }
+        }
+        for(String prefix:Arrays.asList("stat_sys_signal_","stat_sys_mobile_signal_","ic_mobile_signal_"))for(int level=1;level<=5;level++)for(String suffix:Arrays.asList("","_att","_vzw","_tmo","_tmb","_verizon","_tmobile"))for(String state:Arrays.asList("","_fully")){
+            for(String n:Arrays.asList(prefix+level+state+suffix,prefix+level+suffix+state))if(id(r,n)!=0)names.add(n);
         }
         return new ArrayList<>(names);
     }

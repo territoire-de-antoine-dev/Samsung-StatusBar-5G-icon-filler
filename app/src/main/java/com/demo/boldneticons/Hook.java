@@ -68,6 +68,8 @@ public final class Hook implements IXposedHookInitPackageResources, IXposedHookL
                     "stat_sys_data_connected_5g_plus_enlarged","ic_5g_mobiledata","ic_5g_plus_mobiledata"})
                 sources.add(n);
             if(hideArrows)for(String n:new String[]{"stat_sys_data_activity_in","stat_sys_data_activity_out","stat_sys_data_activity_inout","stat_sys_data_in","stat_sys_data_out","stat_sys_data_inout","ic_mobile_activity_in","ic_mobile_activity_out","ic_mobile_activity_inout"})sources.add(n);
+            // Include carrier strength variants even with a configuration saved by 3.1.
+            for(String n:IconCatalog.discover(r))if(IconCatalog.signalKey(n)!=null)sources.add(n);
             ArrayList<Integer> ids = new ArrayList<>();
             ArrayList<Bitmap> images = new ArrayList<>();
             // Snapshot all native drawables before installing any replacement; avoid forwarding loops.
@@ -86,7 +88,19 @@ public final class Hook implements IXposedHookInitPackageResources, IXposedHookL
                         }
                         continue;
                     }
-                    if("original".equals(carrier)||!IconCatalog.usable(src))continue;
+                    if("original".equals(carrier))continue;
+                    if(IconCatalog.signalKey(src)!=null){
+                        String match=IconCatalog.signalTarget(sources,src,carrier);
+                        int to=IconCatalog.id(r,match);
+                        if(to==0||from==to)continue;
+                        Drawable d=r.getDrawable(to,null), old=r.getDrawable(from,null);
+                        int sw=old.getIntrinsicWidth(),sh=old.getIntrinsicHeight();
+                        if(sw<=0||sh<=0||sw>256||sh>256)continue;
+                        Bitmap signal=IconCatalog.render(d,sw*3,sh*3);
+                        signal.setDensity(r.getDisplayMetrics().densityDpi*3);
+                        ids.add(from);images.add(signal);XposedBridge.log(TAG+"Strength "+src+" -> "+match);continue;
+                    }
+                    if(!IconCatalog.usable(src))continue;
                     String group=IconCatalog.group(src);
                     String targetGroup=forceAdvanced&&group.equals("5g")?"5g_adv":group;
                     String dst=config.getString("style_"+targetGroup,"");
@@ -98,12 +112,13 @@ public final class Hook implements IXposedHookInitPackageResources, IXposedHookL
                     if (w<=0 || h<=0 || w>512 || h>512) continue;
                     int tw=target.getIntrinsicWidth(), th=target.getIntrinsicHeight();
                     if (tw<=0 || th<=0 || tw>512 || th>512) continue;
-                    Bitmap nativeImage=IconCatalog.render(target,tw,th);
+                    final int ss=3;
+                    Bitmap nativeImage=IconCatalog.render(target,tw*ss,th*ss);
                     boolean enlarge=!reserve&&!group.equals("roaming");
-                    int minHeight=Math.round(17*r.getDisplayMetrics().density);
-                    Bitmap fitted=fit(nativeImage,w,enlarge?Math.max(h,minHeight):h,reserve&&!group.equals("roaming"),enlarge);
+                    int desiredHeight=Math.round(12*r.getDisplayMetrics().density*ss);
+                    Bitmap fitted=fit(nativeImage,w*ss,h*ss,reserve&&!group.equals("roaming"),enlarge,desiredHeight);
                     if(enlarge)wideIcons.add(fitted);
-                    fitted.setDensity(r.getDisplayMetrics().densityDpi);
+                    fitted.setDensity(r.getDisplayMetrics().densityDpi*ss);
                     ids.add(from); images.add(fitted);
                     XposedBridge.log(TAG+src+" -> "+dst+" ("+w+"x"+h+")");
                 } catch(Throwable t) {XposedBridge.log(TAG+"Skipped "+src+": "+t);}
@@ -112,7 +127,7 @@ public final class Hook implements IXposedHookInitPackageResources, IXposedHookL
                 final Bitmap image=images.get(i);
                 r.setReplacement(ids.get(i),new XResources.DrawableLoader() {
                     @Override public Drawable newDrawable(XResources res,int id) {
-                        return new BitmapDrawable(res,image).mutate();
+                        BitmapDrawable d=new BitmapDrawable(res,image);d.setFilterBitmap(true);d.setAntiAlias(true);return d.mutate();
                     }
                 });
             }
@@ -184,6 +199,12 @@ public final class Hook implements IXposedHookInitPackageResources, IXposedHookL
         if(lp==null)return;
         boolean wide=d instanceof BitmapDrawable&&wideIcons.contains(((BitmapDrawable)d).getBitmap());
         if(wide){
+            int gap=Math.round(v.getResources().getDisplayMetrics().density);
+            if(v.getPaddingEnd()>gap)v.setPaddingRelative(v.getPaddingStart(),v.getPaddingTop(),gap,v.getPaddingBottom());
+            if(lp instanceof android.view.ViewGroup.MarginLayoutParams){
+                android.view.ViewGroup.MarginLayoutParams ml=(android.view.ViewGroup.MarginLayoutParams)lp;
+                if(ml.getMarginEnd()>gap){ml.setMarginEnd(gap);v.setLayoutParams(ml);}
+            }
             int desired=d.getIntrinsicWidth()+v.getPaddingLeft()+v.getPaddingRight();
             if(desired<=0)return;
             if(!originalWidths.containsKey(v))originalWidths.put(v,lp.width);
@@ -205,18 +226,16 @@ public final class Hook implements IXposedHookInitPackageResources, IXposedHookL
         try{XposedHelpers.findAndHookMethod(android.widget.ImageView.class,"onAttachedToWindow",change);}catch(Throwable t){XposedBridge.log(TAG+"Attach size hook: "+t);}
     }
     // Fit only visible pixels. Keep the lower portion free for Samsung's separate traffic arrows.
-    static Bitmap fit(Bitmap input,int w,int h,boolean reserve,boolean enlarge) {
+    static Bitmap fit(Bitmap input,int w,int h,boolean reserve,boolean enlarge,int desiredHeight) {
         int l=input.getWidth(),t=input.getHeight(),r=0,b=0;
         for(int y=0;y<input.getHeight();y++) for(int x=0;x<input.getWidth();x++) {
             if ((input.getPixel(x,y)>>>24)>12) {l=Math.min(l,x);t=Math.min(t,y);r=Math.max(r,x+1);b=Math.max(b,y+1);}
         }
         if(r<=l || b<=t) return Bitmap.createScaledBitmap(input,w,h,true);
         int area=reserve ? Math.max(1,Math.round(h*.70f)) : h;
-        if(enlarge){
-            int glyphHeight=Math.max(1,Math.round(area*.90f));
-            w=Math.max(w,Math.round((float)(r-l)*glyphHeight/(b-t)));
-        }
-        float scale=Math.min((float)w/(r-l),(float)(enlarge?Math.max(1,Math.round(area*.90f)):area)/(b-t));
+        int glyphHeight=enlarge?Math.max(1,Math.min(desiredHeight,area)):area;
+        if(enlarge)w=Math.max(1,Math.round((float)(r-l)*glyphHeight/(b-t)));
+        float scale=Math.min((float)w/(r-l),(float)glyphHeight/(b-t));
         int dw=Math.max(1,Math.round((r-l)*scale)), dh=Math.max(1,Math.round((b-t)*scale));
         int x=(w-dw)/2,y=(area-dh)/2;
         Bitmap result=Bitmap.createBitmap(w,h,Bitmap.Config.ARGB_8888);
