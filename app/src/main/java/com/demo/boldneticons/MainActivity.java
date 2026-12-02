@@ -52,7 +52,7 @@ public final class MainActivity extends Activity {
         carrier=canonical(prefs.getString("carrier","original"));
         ScrollView scroll=new ScrollView(this);scroll.setFillViewport(true);
         root=column();root.setPadding(dp(20),dp(24),dp(20),dp(28));scroll.addView(root);setContentView(scroll);
-        TextView title=text("Style réseau mobile",30);title.setTypeface(null,android.graphics.Typeface.BOLD);add(root,title,0);
+        TextView title=text("Sexy Data Icons",30);title.setTypeface(null,android.graphics.Typeface.BOLD);add(root,title,0);
         add(root,text("Choisissez les icônes réseau natives : 2G, 3G, 4G, LTE, 5G et itinérance. Le réseau réel ne change pas.",16),8);
         status=text("Recherche des ressources Samsung SystemUI…",14);add(root,status,20);
         options=column();add(root,options,12);
