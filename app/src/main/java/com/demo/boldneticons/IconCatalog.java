@@ -12,12 +12,83 @@ import java.util.TreeSet;
 
 final class IconCatalog {
     static final String SYSTEMUI = "com.android.systemui";
-    static final String[] CARRIERS = {"original", "att", "vzw", "tmo", "kt", "chn", "dcm", "kdi", "sbm", "skc", "luc", "tgy", "bri", "sin", "sth", "m1", "rwc", "bmc", "tls"};
-    static final String[] LABELS = {"Samsung (origine)", "AT&T", "Verizon", "T-Mobile", "KT — Corée", "CHN — Chine", "DCM — Docomo", "KDI — KDDI", "SBM — SoftBank", "SKC — SK Telecom", "LUC — LG U+", "TGY — Hong Kong", "BRI — Taïwan", "SIN — Singtel", "STH — StarHub", "M1", "RWC — Rogers", "BMC — Bell", "TLS — Telus"};
+    static final String[] CARRIERS = {"original", "att", "vzw", "tmo", "kt", "chn", "dcm", "kdi", "sbm", "skc", "luc", "tgy", "bri", "sin", "sth", "m1", "rwc", "bmc", "tls", "uscc", "ltn", "native_alt"};
+    static final String[] LABELS = {"Samsung (origine)", "AT&T", "Verizon", "T-Mobile", "KT — Corée", "CHN — Chine", "DCM — Docomo", "KDI — KDDI", "SBM — SoftBank", "SKC — SK Telecom", "LUC — LG U+", "TGY — Hong Kong", "BRI — Taïwan", "SIN — Singtel", "STH — StarHub", "M1", "RWC — Rogers", "BMC — Bell", "TLS — Telus", "US Cellular — États-Unis", "LTN — Amérique latine", "Samsung — variantes natives"};
     static final String[] ANCHORS = {"stat_sys_data_connected_5g", "stat_sys_data_connected_5g_vzw",
         "stat_sys_data_connected_5g_att", "stat_sys_data_connected_5g_tmo",
         "stat_sys_data_connected_4g", "stat_sys_data_connected_lte", "ic_5g_mobiledata",
         "stat_sys_signal_4", "stat_sys_wifi_signal_4"};
+    // Resource-name inventory observed in SC51DOMU1FZIF / DCM SystemUI (no copied graphics).
+    static final String[] DCM_INVENTORY = {
+        "stat_sys_data_connected_1x",
+        "stat_sys_data_connected_1x_chn",
+        "stat_sys_data_connected_1x_vzw",
+        "stat_sys_data_connected_2g",
+        "stat_sys_data_connected_2g_chn",
+        "stat_sys_data_connected_2g_kt",
+        "stat_sys_data_connected_3g",
+        "stat_sys_data_connected_3g_chn",
+        "stat_sys_data_connected_3g_kt",
+        "stat_sys_data_connected_3g_plus",
+        "stat_sys_data_connected_3g_plus_chn",
+        "stat_sys_data_connected_3g_tmo",
+        "stat_sys_data_connected_3g_vzw",
+        "stat_sys_data_connected_4_half_g",
+        "stat_sys_data_connected_4g",
+        "stat_sys_data_connected_4g_att",
+        "stat_sys_data_connected_4g_chn",
+        "stat_sys_data_connected_4g_lte_ltn",
+        "stat_sys_data_connected_4g_lte_plus_ltn",
+        "stat_sys_data_connected_4g_plus",
+        "stat_sys_data_connected_4g_plus_chn",
+        "stat_sys_data_connected_4g_tmo",
+        "stat_sys_data_connected_4g_uscc",
+        "stat_sys_data_connected_4g_vzw",
+        "stat_sys_data_connected_5g",
+        "stat_sys_data_connected_5g_att",
+        "stat_sys_data_connected_5g_available",
+        "stat_sys_data_connected_5g_available_kt",
+        "stat_sys_data_connected_5g_connected_kt",
+        "stat_sys_data_connected_5g_one_shaped",
+        "stat_sys_data_connected_5g_one_shaped_chn",
+        "stat_sys_data_connected_5g_plus",
+        "stat_sys_data_connected_5g_plus_att",
+        "stat_sys_data_connected_5g_plus_enlarged",
+        "stat_sys_data_connected_5g_plus_one_shaped",
+        "stat_sys_data_connected_5g_plus_uscc",
+        "stat_sys_data_connected_5g_tmo",
+        "stat_sys_data_connected_5g_uc_tmo",
+        "stat_sys_data_connected_5g_uscc",
+        "stat_sys_data_connected_5g_uwb_vzw",
+        "stat_sys_data_connected_5g_vzw",
+        "stat_sys_data_connected_5ga_chn",
+        "stat_sys_data_connected_5ge_att",
+        "stat_sys_data_connected_e",
+        "stat_sys_data_connected_e_chn",
+        "stat_sys_data_connected_e_vzw",
+        "stat_sys_data_connected_g",
+        "stat_sys_data_connected_g_chn",
+        "stat_sys_data_connected_g_vzw",
+        "stat_sys_data_connected_h",
+        "stat_sys_data_connected_h_chn",
+        "stat_sys_data_connected_h_plus",
+        "stat_sys_data_connected_h_plus_chn",
+        "stat_sys_data_connected_h_plus_vzw",
+        "stat_sys_data_connected_h_vzw",
+        "stat_sys_data_connected_lte",
+        "stat_sys_data_connected_lte_att",
+        "stat_sys_data_connected_lte_kt",
+        "stat_sys_data_connected_lte_plus",
+        "stat_sys_data_connected_lte_plus_kt",
+        "stat_sys_data_connected_lte_tmo",
+        "stat_sys_roaming",
+        "stat_sys_roaming_large",
+        "stat_sys_roaming_updated",
+        "stat_sys_signal_roam_cdma",
+        "stat_sys_signal_roam_sprint",
+        "stat_sys_signal_roam_sw",
+        "stat_sys_signal_roaming"
+    };
     static int id(Resources r, String name) {
         return name == null || name.isEmpty() ? 0 : r.getIdentifier(name, "drawable", SYSTEMUI);
     }
@@ -28,6 +99,9 @@ final class IconCatalog {
         if (n.contains("tmobile") || n.contains("t_mobile") || n.matches(".*(?:^|_)(?:tmo|tmb)(?:_|$).*")) return "tmo";
         if(token(n,"kt|ktt|ktc"))return "kt";
         if(token(n,"chn"))return "chn";
+        if(token(n,"uscc"))return "uscc";
+        if(token(n,"ltn"))return "ltn";
+        if(token(n,"m1|mm1"))return "m1";
         for(String code:new String[]{"dcm","kdi","sbm","skc","luc","tgy","bri","sin","sth","m1","rwc","bmc","tls"})if(token(n,code))return code;
         return "original";
     }
@@ -49,6 +123,8 @@ final class IconCatalog {
         if(token(n,"5ga|5g_advanced|5g_a"))return "5g_adv";
         if(token(n,"5g")&&token(n,"available"))return "5g_available";
         if(token(n,"5g|5guw|5guwb|5guc|5gplus|5gmmwave|5gadvanced")) return enhanced(n)?"5g_adv":"5g";
+        if(token(n,"4_half_g"))return "4g_plus";
+        if(token(n,"3g_plus"))return "hplus";
         if(token(n,"lte|lteplus|lteca|lte_a")) return token(n,"plus|ca|advanced|lteplus|lteca|lte_a")?"lte_plus":"lte";
         if(token(n,"4g|4gplus|4gca")) return token(n,"plus|ca|4gplus|4gca")?"4g_plus":"4g";
         if(token(n,"hplus|hspa_plus|hspap|h_plus")) return "hplus";
@@ -70,7 +146,7 @@ final class IconCatalog {
     static boolean network(String n){return !group(n).isEmpty()||activity(n)||signalKey(n)!=null||n.matches("stat_sys_signal_(?:5level|w16_chn)_[0-5]");}
     // Only explicit numbered cellular strength assets, never emergency or no-service indicators.
     static String signalKey(String name){
-        String n=name.toLowerCase(Locale.ROOT).replaceAll("_(?:att|at_t|vzw|vzn|verizon|tmo|tmb|tmobile|t_mobile|kt|ktt|ktc|chn|dcm|kdi|sbm|skc|luc|tgy|bri|sin|sth|m1|rwc|bmc|tls)(?=_|$)","");
+        String n=name.toLowerCase(Locale.ROOT).replaceAll("_(?:att|at_t|vzw|vzn|verizon|tmo|tmb|tmobile|t_mobile|kt|ktt|ktc|chn|dcm|kdi|sbm|skc|luc|tgy|bri|sin|sth|m1|rwc|bmc|tls|uscc|ltn|mm1)(?=_|$)","");
         return n.matches("(?:stat_sys_signal|stat_sys_mobile_signal|ic_mobile_signal)_[1-5](?:_fully)?")?n:null;
     }
     static String signalFamily(String key){return key.replaceFirst("_[1-5](?=_|$)","_LEVEL");}
@@ -106,6 +182,8 @@ final class IconCatalog {
                 } catch (Resources.NotFoundException ignored) {}
             }
         }
+        // Confirm every name against the installed firmware; never import graphics from another APK.
+        for(String n:DCM_INVENTORY) if(network(n)&&id(r,n)!=0)names.add(n);
         // Explicit aliases are a fallback for firmware with different resource tables.
         for (String suffix : Arrays.asList("", "_att", "_vzw", "_tmo", "_tmb", "_tmobile", "_verizon")) {
             for (String base : Arrays.asList("5g", "5g_plus", "5g_uw", "5g_uwb", "5g_uc",
@@ -122,13 +200,19 @@ final class IconCatalog {
     }
     static ArrayList<String> choices(ArrayList<String> names,String carrier,String group){
         ArrayList<String> out=new ArrayList<>();
-        for(String n:names)if(carrier(n).equals(carrier)&&usable(n)&&group(n).equals(group))out.add(n);
+        String family=carrier.equals("native_alt")?"original":carrier;
+        for(String n:names)if(carrier(n).equals(family)&&usable(n)&&group(n).equals(group))out.add(n);
+        // US Cellular uses a 4G label; LTN resources include literal 4G LTE labels.
+        if(out.isEmpty()&&((carrier.equals("uscc")&&(group.equals("lte")||group.equals("lte_plus")||group.equals("4g_plus")))||(carrier.equals("ltn")&&(group.equals("4g")||group.equals("4g_plus"))))){
+            String target=carrier.equals("uscc")?"4g":group.equals("4g")?"lte":"lte_plus";
+            for(String n:names)if(carrier(n).equals(carrier)&&usable(n)&&group(n).equals(target))out.add(n);
+        }
         // Native Samsung carrier mappings: Verizon LTE uses its 4G LTE glyph; AT&T LTE+ uses LTE.
         if(out.isEmpty()&&((carrier.equals("vzw")&&(group.equals("lte")||group.equals("lte_plus")||group.equals("4g_plus")))||((carrier.equals("att")||carrier.equals("tmo"))&&group.equals("lte_plus")))){
             String target=carrier.equals("vzw")?"4g":"lte";
             for(String n:names)if(carrier(n).equals(carrier)&&usable(n)&&group(n).equals(target))out.add(n);
         }
-        out.sort((a,b)->{int x=score(a),y=score(b);return x==y?a.compareTo(b):Integer.compare(x,y);});
+        out.sort((a,b)->{int x=score(a),y=score(b);if(carrier.equals("native_alt")){x-=a.contains("one_shaped")?20:0;y-=b.contains("one_shaped")?20:0;}return x==y?a.compareTo(b):Integer.compare(x,y);});
         return out;
     }
     static ArrayList<String> choices(ArrayList<String> names,String carrier,boolean high){return choices(names,carrier,high?"5g_adv":"5g");}

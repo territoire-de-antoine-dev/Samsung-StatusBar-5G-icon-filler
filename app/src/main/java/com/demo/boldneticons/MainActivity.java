@@ -63,12 +63,12 @@ public final class MainActivity extends Activity {
         Button restore=new Button(this);restore.setText("Restaurer entièrement le style système");add(root,restore,4);restore.setOnClickListener(v->restore());
         export=new Button(this);export.setText("Exporter les icônes natives (ZIP)");export.setEnabled(false);add(root,export,4);
         export.setOnClickListener(v->{Intent i=new Intent(Intent.ACTION_CREATE_DOCUMENT);i.setType("application/zip");i.addCategory(Intent.CATEGORY_OPENABLE);i.putExtra(Intent.EXTRA_TITLE,"Samsung-carrier-icons.zip");startActivityForResult(i,EXPORT);});
-        add(root,text("Seuls les profils avec de véritables ressources détectées sont proposés. Les profils absents ne sont pas simulés. Activez le module pour SystemUI dans LSPosed. Après application, redémarrez normalement l’appareil pour charger le style.",14),16);
+        add(root,text("Catalogue 3.5 enrichi à partir de SystemUI DCM (Japon). Les icônes proviennent uniquement du SystemUI installé. Les variantes Samsung génériques ne sont pas des styles Docomo certifiés. Seuls les profils détectés sont proposés. Activez le module pour SystemUI dans LSPosed. Après application, redémarrez normalement l’appareil pour charger le style.",14),16);
         new Thread(()->{
             try {
                 system=getPackageManager().getResourcesForApplication(IconCatalog.SYSTEMUI);
                 names=IconCatalog.discover(system);
-                runOnUiThread(()->{ready=true;if(!carrier.equals("original")&&countStyles(carrier)==0)carrier="original";status.setText(names.size()+" ressources réseau trouvées dans SystemUI");export.setEnabled(!names.isEmpty());drawOptions();showDetails();});
+                runOnUiThread(()->{ready=true;if(!carrier.equals("original")&&countStyles(carrier)==0)carrier="original";int verified=0;for(String n:IconCatalog.DCM_INVENTORY)if(names.contains(n))verified++;status.setText(names.size()+" ressources réseau locales · "+verified+"/"+IconCatalog.DCM_INVENTORY.length+" noms de l’inventaire DCM retrouvés");export.setEnabled(!names.isEmpty());drawOptions();showDetails();});
             }catch(Throwable e){runOnUiThread(()->{status.setText("Lecture de SystemUI impossible : "+e.getClass().getSimpleName());ready=true;drawOptions();showDetails();});}
         }).start();
     }
