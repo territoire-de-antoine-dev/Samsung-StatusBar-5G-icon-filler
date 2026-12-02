@@ -13,7 +13,7 @@ import java.util.TreeSet;
 final class IconCatalog {
     static final String SYSTEMUI = "com.android.systemui";
     static final String[] CARRIERS = {"original", "att", "vzw", "tmo", "kt", "chn", "dcm", "kdi", "sbm", "skc", "luc", "tgy", "bri", "sin", "sth", "m1", "rwc", "bmc", "tls", "uscc", "ltn", "native_alt"};
-    static final String[] LABELS = {"Samsung (origine)", "AT&T", "Verizon", "T-Mobile", "KT — Corée", "CHN — Chine", "DCM — Docomo", "KDI — KDDI", "SBM — SoftBank", "SKC — SK Telecom", "LUC — LG U+", "TGY — Hong Kong", "BRI — Taïwan", "SIN — Singtel", "STH — StarHub", "M1", "RWC — Rogers", "BMC — Bell", "TLS — Telus", "US Cellular — États-Unis", "LTN — Amérique latine", "Samsung — variantes natives"};
+    static final String[] LABELS = {"Samsung (origine)", "AT&T", "Verizon", "T-Mobile", "KT — Corée", "CHN — Chine", "DCM — Docomo", "KDI — KDDI", "SBM — SoftBank", "SKC — SK Telecom", "LUC — LG U+", "TGY — Hong Kong", "BRI — Taïwan", "SIN — Singtel (CSC)", "STH — StarHub (CSC)", "MM1 — M1 (CSC)", "RWC — Rogers (CSC)", "BMC — Bell (CSC)", "TLS — Telus (CSC)", "US Cellular — États-Unis", "LTN — Amérique latine", "Samsung — variantes natives"};
     static final String[] ANCHORS = {"stat_sys_data_connected_5g", "stat_sys_data_connected_5g_vzw",
         "stat_sys_data_connected_5g_att", "stat_sys_data_connected_5g_tmo",
         "stat_sys_data_connected_4g", "stat_sys_data_connected_lte", "ic_5g_mobiledata",
@@ -199,6 +199,7 @@ final class IconCatalog {
         return new ArrayList<>(names);
     }
     static ArrayList<String> choices(ArrayList<String> names,String carrier,String group){
+        if(RegionalProfiles.documented(carrier))return RegionalProfiles.choices(names,carrier,group);
         ArrayList<String> out=new ArrayList<>();
         String family=carrier.equals("native_alt")?"original":carrier;
         for(String n:names)if(carrier(n).equals(family)&&usable(n)&&group(n).equals(group))out.add(n);

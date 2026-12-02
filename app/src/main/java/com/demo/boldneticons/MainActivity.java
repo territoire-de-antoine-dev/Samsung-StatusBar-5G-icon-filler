@@ -63,7 +63,7 @@ public final class MainActivity extends Activity {
         Button restore=new Button(this);restore.setText("Restaurer entièrement le style système");add(root,restore,4);restore.setOnClickListener(v->restore());
         export=new Button(this);export.setText("Exporter les icônes natives (ZIP)");export.setEnabled(false);add(root,export,4);
         export.setOnClickListener(v->{Intent i=new Intent(Intent.ACTION_CREATE_DOCUMENT);i.setType("application/zip");i.addCategory(Intent.CATEGORY_OPENABLE);i.putExtra(Intent.EXTRA_TITLE,"Samsung-carrier-icons.zip");startActivityForResult(i,EXPORT);});
-        add(root,text("Catalogue 3.5 enrichi à partir de SystemUI DCM (Japon). Les icônes proviennent uniquement du SystemUI installé. Les variantes Samsung génériques ne sont pas des styles Docomo certifiés. Seuls les profils détectés sont proposés. Activez le module pour SystemUI dans LSPosed. Après application, redémarrez normalement l’appareil pour charger le style.",14),16);
+        add(root,text("Catalogue 3.6 : Japon, Canada et Singapour comparés. Les profils CSC utilisent uniquement des ressources natives locales. Les configurations de référence viennent de modèles Android 17 plus récents ; les profils non documentés ne sont pas simulés. Activez le module pour SystemUI dans LSPosed. Après application, redémarrez normalement l’appareil pour charger le style.",14),16);
         new Thread(()->{
             try {
                 system=getPackageManager().getResourcesForApplication(IconCatalog.SYSTEMUI);
@@ -92,8 +92,10 @@ public final class MainActivity extends Activity {
     private int countStyles(String c){int n=0;for(String g:IconCatalog.GROUPS)if(!IconCatalog.choices(names,c,g).isEmpty())n++;return n;}
     private void showDetails(){
         details.removeAllViews();pickers.clear();
-        forceAdvanced.setEnabled(!"original".equals(carrier));
+        forceAdvanced.setEnabled(!"original".equals(carrier)&&!RegionalProfiles.singapore(carrier));
+        if(RegionalProfiles.singapore(carrier))forceAdvanced.setChecked(false);
         if("original".equals(carrier)){add(details,text("Icônes système d’origine. Le masquage des flèches reste indépendant.",15),4);apply.setEnabled(ready);return;}
+        if(RegionalProfiles.documented(carrier))add(details,text(RegionalProfiles.description(carrier),14),6);
         for(int i=0;i<IconCatalog.GROUPS.length;i++){
             String group=IconCatalog.GROUPS[i];
             pickers.put(group,makePicker(IconCatalog.GROUP_LABELS[i],group));
@@ -110,7 +112,7 @@ public final class MainActivity extends Activity {
         Spinner spinner=new Spinner(this);ArrayList<String> entries=new ArrayList<>();entries.add("Conserver l’icône d’origine");entries.addAll(IconCatalog.choices(names,carrier,group));
         ArrayAdapter<String> adapter=new ArrayAdapter<>(this,android.R.layout.simple_spinner_item,entries);adapter.setDropDownViewResource(android.R.layout.simple_spinner_dropdown_item);spinner.setAdapter(adapter);
         row.addView(spinner,new LinearLayout.LayoutParams(0,-2,1));add(details,row,5);
-        if(entries.size()==1)add(details,text("Aucune ressource native correspondante trouvée.",13),4);
+        if(entries.size()==1)add(details,text(RegionalProfiles.documented(carrier)?"Aucun changement documenté ou ressource locale absente.":"Aucune ressource native correspondante trouvée.",13),4);
         String stored=carrier.equals(prefs.getString("carrier",""))?prefs.getString("style_"+group,group.equals("5g")?prefs.getString("normal",""):group.equals("5g_adv")?prefs.getString("enhanced",""):""):"";
         boolean hasStored=carrier.equals(prefs.getString("carrier",""))&&prefs.getInt("schema",0)>=4&&prefs.contains("style_"+group);
         spinner.setSelection(hasStored?Math.max(0,entries.indexOf(stored)):(entries.contains(stored)&&!stored.isEmpty()?entries.indexOf(stored):entries.size()>1?1:0));

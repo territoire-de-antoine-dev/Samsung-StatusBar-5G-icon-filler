@@ -102,6 +102,7 @@ public final class Hook implements IXposedHookInitPackageResources, IXposedHookL
                     }
                     if("original".equals(carrier))continue;
                     if(IconCatalog.signalKey(src)!=null){
+                        if(RegionalProfiles.documented(carrier))continue;
                         String match=IconCatalog.signalTarget(sources,src,carrier);
                         int to=IconCatalog.id(r,match);
                         if(to==0||from==to)continue;
@@ -114,7 +115,7 @@ public final class Hook implements IXposedHookInitPackageResources, IXposedHookL
                     }
                     if(!IconCatalog.usable(src))continue;
                     String group=IconCatalog.group(src);
-                    String targetGroup=forceAdvanced&&group.equals("5g")?"5g_adv":group;
+                    String targetGroup=forceAdvanced&&!RegionalProfiles.singapore(carrier)&&group.equals("5g")?"5g_adv":group;
                     ArrayList<String> allowed=IconCatalog.choices(catalog,carrier,targetGroup);
                     String dst=config.getString("style_"+targetGroup,"");
                     if(migrated&&!allowed.contains(dst)&&!allowed.isEmpty())dst=allowed.get(0);
