@@ -24,9 +24,9 @@ jobs:
           SIGNER="$(find "${ANDROID_HOME:-$ANDROID_SDK_ROOT}/build-tools" -type f -name apksigner | sort -V | tail -n 1)"
           test -n "$SIGNER"
           "$SIGNER" verify --verbose app/build/outputs/apk/debug/app-debug.apk
-          cp app/build/outputs/apk/debug/app-debug.apk NetworkIconStyles-3.0.apk
+          cp app/build/outputs/apk/debug/app-debug.apk NetworkIconStyles-3.1.apk
       - uses: actions/upload-artifact@v4
         with:
           name: NetworkIconStyles-apk
-          path: NetworkIconStyles-3.0.apk
+          path: NetworkIconStyles-3.1.apk
           if-no-files-found: error
