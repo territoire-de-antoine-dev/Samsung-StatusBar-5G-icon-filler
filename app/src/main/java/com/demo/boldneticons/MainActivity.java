@@ -39,6 +39,7 @@ public final class MainActivity extends Activity {
     private LinearLayout column(){LinearLayout l=new LinearLayout(this);l.setOrientation(LinearLayout.VERTICAL);return l;}
     @Override public void onCreate(Bundle state){
         super.onCreate(state);
+        if (getActionBar()!=null) getActionBar().hide();
         prefs=getSharedPreferences(ConfigProvider.PREFS,MODE_PRIVATE);
         carrier=prefs.getString("carrier","original");
         ScrollView scroll=new ScrollView(this);scroll.setFillViewport(true);
