@@ -69,7 +69,7 @@ public final class MainActivity extends Activity {
         export=new Button(this);export.setText("Exporter les icônes natives (ZIP)");export.setEnabled(false);add(root,export,4);
         export.setOnClickListener(v->{Intent i=new Intent(Intent.ACTION_CREATE_DOCUMENT);i.setType("application/zip");i.addCategory(Intent.CATEGORY_OPENABLE);i.putExtra(Intent.EXTRA_TITLE,"Samsung-carrier-icons.zip");startActivityForResult(i,EXPORT);});
         Button refresh=new Button(this);refresh.setText("Actualiser le catalogue");add(root,refresh,4);refresh.setOnClickListener(v->loadCatalog(true));
-        add(root,text("Catalogue 4.0 : pack Free Mobile non officiel, dessins originaux monochromes.  profils CSC issus des firmwares S23 extraits. Singtel, StarHub et M1 : aucun style distinct établi ; KDDI et SoftBank : CSC non extraits. Les profils vérifiés utilisent les ressources natives locales, sans substitution générique. Activez le module pour SystemUI dans LSPosed. Après application, redémarrez normalement l’appareil pour charger le style.",14),16);
+        add(root,text("Catalogue 4.1 : pack Free Mobile non officiel, typographie harmonisée. Profils CSC issus des firmwares S23 extraits. Singtel, StarHub et M1 : aucun style distinct établi ; KDDI et SoftBank : CSC non extraits. Les profils vérifiés utilisent les ressources natives locales, sans substitution générique. Activez le module pour SystemUI dans LSPosed. Après application, redémarrez normalement l’appareil pour charger le style.",14),16);
         loadCatalog(false);
     }
     private static String canonical(String c){return RegionalProfiles.supported(c);}
@@ -131,7 +131,7 @@ public final class MainActivity extends Activity {
         if(RegionalProfiles.singapore(carrier))forceAdvanced.setChecked(false);
         if("original".equals(carrier)){add(details,text("Icônes système d’origine. Le masquage des flèches reste indépendant.",15),4);apply.setEnabled(ready);return;}
         if(RegionalProfiles.documented(carrier))add(details,text(RegionalProfiles.description(carrier),14),6);
-        if(FreePack.CARRIER.equals(carrier))add(details,text("Édition fan non officielle : 5G CD (Capacité Décuplée), Internet mobile antenne-globe pour 4G/LTE et sigles sobres. Ni partenariat Free, ni changement du réseau réel. Le marquage CD est personnalisé.",14),6);
+        if(FreePack.CARRIER.equals(carrier))add(details,text("Édition fan non officielle : 5G CD (Capacité Décuplée), 4Ge et 4Ge+, sigles droits et compacts inspirés des styles coréens. Aucun partenariat Free ni changement du réseau réel.",14),6);
         add(details,text("Personnaliser chaque réseau",20),8);
         add(details,text("Touchez une ligne pour choisir une icône de n’importe quel opérateur et type de données (par exemple 5GE sur 4G). Affichage cosmétique : le réseau réel ne change pas.",14),4);
         int unavailable=0;
@@ -159,6 +159,7 @@ public final class MainActivity extends Activity {
         boolean hasStored=same&&prefs.getInt("schema",0)>=(RegionalProfiles.documented(carrier)?5:4)&&prefs.contains("style_"+group);
         String saved=same?prefs.getString("style_"+group,""):"";
         String source=same?prefs.getString("source_"+group,carrier):carrier;
+        if(FreePack.CARRIER.equals(source))saved=FreePack.migrate(saved);
         if(!hasStored){
             ArrayList<String> defaults=choices(carrier,group);
             if(!defaults.isEmpty()){saved=defaults.get(0);source=carrier;}

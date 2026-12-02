@@ -6,8 +6,14 @@ import java.util.ArrayList;
 final class FreePack {
     static final String CARRIER="free_fan";
     private static final String PREFIX="sexy_free_";
-    private static final String[] KEYS={"5g_cd","5g","internet","internet_plus","h_plus","h","3g","1x","2g","e","g"};
-    private static final String[] LABELS={"5G CD","5G","Internet mobile (4G/LTE)","Internet mobile + (4G+/LTE+)","H+","H","3G","1X","2G","E","G"};
+    private static final String[] KEYS={"5g_cd","5g","4ge","4ge_plus","h_plus","h","3g","1x","2g","e","g"};
+    private static final String[] LABELS={"5G CD","5G","4Ge","4Ge+","H+","H","3G","1X","2G","E","G"};
+    // Convert persisted v4.0 selections; old artwork is no longer available.
+    static String migrate(String name){
+        if((PREFIX+"internet").equals(name))return PREFIX+"4ge";
+        if((PREFIX+"internet_plus").equals(name))return PREFIX+"4ge_plus";
+        return name;
+    }
     static boolean owns(String name){
         if(name==null)return false;
         for(String k:KEYS)if((PREFIX+k).equals(name))return true;
@@ -23,8 +29,8 @@ final class FreePack {
         switch(group){
             case "5g":key="5g";break;
             case "5g_adv":key="5g_cd";break;
-            case "lte":case "4g":key="internet";break;
-            case "lte_plus":case "4g_plus":key="internet_plus";break;
+            case "lte":case "4g":key="4ge";break;
+            case "lte_plus":case "4g_plus":key="4ge_plus";break;
             case "hplus":key="h_plus";break;
             case "h":case "3g":case "1x":case "2g":case "e":case "g":key=group;break;
             default:return out;

@@ -3,88 +3,91 @@ package com.demo.boldneticons;
 import android.content.res.Resources;
 import android.graphics.*;
 import android.graphics.drawable.Drawable;
+import java.util.ArrayList;
+import java.util.Locale;
 
-/** Upright, monochrome vector artwork in logical dp; no opaque background or decoration. */
+/** Original fan pack 4.1: compact upright glyphs, shared cap height and natural widths.
+ * Each outline is measured at the same reference font size; there is no per-slot
+ * horizontal stretching. Every primary character has a 10dp visible cap height.
+ */
 final class FreeGlyph extends Drawable {
     private static final Typeface FACE=Typeface.create("sans-serif",Typeface.BOLD);
-    private final String key;
-    private final float density, width, height;
-    private final Paint paint=new Paint(Paint.ANTI_ALIAS_FLAG|Paint.SUBPIXEL_TEXT_FLAG);
+    private static final float CAP=10f, HEIGHT=16f, GAP=.55f, PAD=.4f;
+    private static final class Shape {
+        final Path path;final float width,height;
+        Shape(char ch,float targetHeight) {
+            Paint p=new Paint(Paint.ANTI_ALIAS_FLAG);
+            p.setTypeface(FACE);p.setTextSize(1000f);
+            Path raw=new Path();p.getTextPath(String.valueOf(ch),0,1,0,0,raw);
+            RectF b=new RectF();raw.computeBounds(b,true);
+            if(b.height()<=0||b.width()<=0)throw new IllegalArgumentException("Empty glyph");
+            float scale=targetHeight/b.height();
+            raw.offset(-b.left,-b.top);
+            Matrix mat=new Matrix();mat.setScale(scale,scale);raw.transform(mat);
+            path=raw;width=b.width()*scale;height=targetHeight;
+        }
+    }
+    private static final class Line {
+        final ArrayList<Shape> shapes=new ArrayList<>();
+        final float width;
+        Line(String text,float cap,float gap){
+            float total=0;
+            for(int i=0;i<text.length();i++){
+                char ch=text.charAt(i);
+                float height=ch=='e'?cap*.69f:ch=='+'?cap*.65f:cap;
+                Shape shape=new Shape(ch,height);shapes.add(shape);
+                total+=shape.width;if(i>0)total+=gap;
+            }
+            width=total;
+        }
+        void draw(Canvas c,Paint p,float left,float top,float cap,float gap){
+            float x=left;
+            for(Shape s:shapes){
+                // Common baseline for letters and digits; smaller e and + aligned to it.
+                int save=c.save();c.translate(x,top+cap-s.height);c.drawPath(s.path,p);c.restoreToCount(save);
+                x+=s.width+gap;
+            }
+        }
+    }
+    private final float density,width,contentScale;
+    private final Line main, sub;
+    private final Paint paint=new Paint(Paint.ANTI_ALIAS_FLAG);
     private int alpha=255;
     private ColorFilter filter;
-    static Drawable create(Resources r,String name){
-        return FreePack.owns(name)?new FreeGlyph(r.getDisplayMetrics().density,FreePack.key(name)):null;
+    static Drawable create(Resources r,String name){return create(r,name,false);}
+    static Drawable create(Resources r,String name,boolean reserve){
+        return FreePack.owns(name)?new FreeGlyph(r.getDisplayMetrics().density,FreePack.key(name),reserve):null;
     }
-    private FreeGlyph(float density,String key){
-        this.density=density;this.key=key;
-        if("5g_cd".equals(key)){width=15;height=16;}
-        else if("internet".equals(key)){width=17;height=15;}
-        else if("internet_plus".equals(key)){width=21;height=15;}
-        else if("h_plus".equals(key)){width=19;height=12;}
-        else if(key.length()==1){width=10;height=12;}
-        else {width=18;height=12;}
+    private FreeGlyph(float density,String key,boolean reserve){
+        this.density=density;
+        // Reserve a consistent lower strip for separate traffic arrows, if requested.
+        this.contentScale=reserve?.72f:1f;
+        boolean cd="5g_cd".equals(key);
+        String label=cd?"5G":"4ge".equals(key)?"4Ge":"4ge_plus".equals(key)?"4Ge+":"h_plus".equals(key)?"H+":key.toUpperCase(Locale.ROOT);
+        main=new Line(label,CAP,GAP);
+        sub=cd?new Line("CD",4.4f,.42f):null;
+        width=(Math.max(main.width,sub==null?0:sub.width)+2*PAD)*contentScale;
     }
     @Override public int getIntrinsicWidth(){return Math.max(1,Math.round(width*density));}
-    @Override public int getIntrinsicHeight(){return Math.max(1,Math.round(height*density));}
+    @Override public int getIntrinsicHeight(){return Math.max(1,Math.round(HEIGHT*density));}
     @Override public void setAlpha(int a){alpha=a;invalidateSelf();}
     @Override public void setColorFilter(ColorFilter f){filter=f;invalidateSelf();}
     @Override public int getOpacity(){return PixelFormat.TRANSLUCENT;}
-    private void resetPaint(){
-        paint.setColor(Color.WHITE);paint.setAlpha(alpha);paint.setColorFilter(filter);
-        paint.setStyle(Paint.Style.FILL);paint.setStrokeCap(Paint.Cap.ROUND);paint.setStrokeJoin(Paint.Join.ROUND);
-    }
     @Override public void draw(Canvas canvas){
         Rect b=getBounds();if(b.isEmpty())return;
-        float scale=Math.min(b.width()/width,b.height()/height);
+        float scale=Math.min(b.width()/width,b.height()/HEIGHT);
         int save=canvas.save();
-        canvas.translate(b.left+(b.width()-width*scale)/2,b.top+(b.height()-height*scale)/2);
-        canvas.scale(scale,scale);resetPaint();
-        if("5g_cd".equals(key)){
-            // Two columns: C sits directly beneath 5 and D directly beneath G.
-            text(canvas,"5",0.15f,0.2f,7.15f,9.5f);
-            text(canvas,"G",7.55f,0.2f,7.3f,9.5f);
-            text(canvas,"C",1.3f,10.5f,4.85f,5.25f);
-            text(canvas,"D",8.65f,10.5f,4.85f,5.25f);
-        }else if(key.startsWith("internet")){
-            internet(canvas,"internet_plus".equals(key));
+        canvas.translate(b.left+(b.width()-width*scale)/2,b.top+(b.height()-HEIGHT*scale)/2);
+        canvas.scale(scale*contentScale,scale*contentScale);
+        paint.setColor(Color.WHITE);paint.setAlpha(alpha);paint.setColorFilter(filter);paint.setStyle(Paint.Style.FILL);
+        float center=width/contentScale/2;
+        if(sub!=null){
+            // CD is one tightly spaced line centered under the junction of 5 and G.
+            main.draw(canvas,paint,center-main.width/2,.35f,CAP,GAP);
+            sub.draw(canvas,paint,center-sub.width/2,11.05f,4.4f,.42f);
         }else{
-            String value="h_plus".equals(key)?"H+":key.toUpperCase(java.util.Locale.ROOT);
-            text(canvas,value,0.5f,0.8f,width-1,height-1.6f);
+            main.draw(canvas,paint,center-main.width/2,(HEIGHT-CAP)/2,CAP,GAP);
         }
         canvas.restoreToCount(save);
-    }
-    private void text(Canvas c,String value,float x,float y,float w,float h){
-        paint.setStyle(Paint.Style.FILL);paint.setTypeface(FACE);paint.setTextSize(100);
-        paint.setTextAlign(Paint.Align.LEFT);
-        Rect ink=new Rect();paint.getTextBounds(value,0,value.length(),ink);
-        if(ink.isEmpty())return;
-        float factor=Math.min(w/ink.width(),h/ink.height());
-        int save=c.save();
-        c.translate(x+(w-ink.width()*factor)/2,y+(h-ink.height()*factor)/2);
-        c.scale(factor,factor);c.drawText(value,-ink.left,-ink.top,paint);
-        c.restoreToCount(save);
-    }
-    private void internet(Canvas c,boolean plus){
-        // Three waves over a vertical I; globe to its lower right. No slash, no letters.
-        paint.setStyle(Paint.Style.STROKE);paint.setStrokeWidth(1.15f);
-        Path path=new Path();
-        path.moveTo(0.9f,3.8f);path.quadTo(5.2f,-0.5f,9.5f,3.8f);c.drawPath(path,paint);
-        path.reset();path.moveTo(2.2f,5.6f);path.quadTo(5.2f,2.4f,8.2f,5.6f);c.drawPath(path,paint);
-        path.reset();path.moveTo(3.55f,7.3f);path.quadTo(5.2f,5.6f,6.85f,7.3f);c.drawPath(path,paint);
-        paint.setStyle(Paint.Style.FILL);
-        c.drawRoundRect(4.4f,8.6f,6.0f,14.4f,0.25f,0.25f,paint);
-        // Keep latitude/longitude strokes thick enough at small status bar sizes.
-        paint.setStyle(Paint.Style.STROKE);paint.setStrokeWidth(0.95f);
-        float cx=12.3f,cy=10.4f,r=4f;
-        c.drawCircle(cx,cy,r,paint);
-        c.drawOval(cx-1.75f,cy-r,cx+1.75f,cy+r,paint);
-        c.drawLine(cx-3.45f,cy-1.9f,cx+3.45f,cy-1.9f,paint);
-        c.drawLine(cx-3.45f,cy+1.9f,cx+3.45f,cy+1.9f,paint);
-        if(plus){
-            paint.setStrokeWidth(1.1f);
-            c.drawLine(18.2f,5.2f,20.5f,5.2f,paint);
-            c.drawLine(19.35f,4.05f,19.35f,6.35f,paint);
-        }
-        paint.setStyle(Paint.Style.FILL);
     }
 }

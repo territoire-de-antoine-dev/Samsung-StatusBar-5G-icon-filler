@@ -4,8 +4,8 @@ public final class FreePackTest {
   public static void main(String[] args){
     Map<String,String> expected=new LinkedHashMap<>();
     expected.put("5g_adv","5g_cd");expected.put("5g","5g");
-    expected.put("lte","internet");expected.put("4g","internet");
-    expected.put("lte_plus","internet_plus");expected.put("4g_plus","internet_plus");
+    expected.put("lte","4ge");expected.put("4g","4ge");
+    expected.put("lte_plus","4ge_plus");expected.put("4g_plus","4ge_plus");
     expected.put("hplus","h_plus");
     for(String k:Arrays.asList("h","3g","1x","2g","e","g"))expected.put(k,k);
     Set<String> names=new HashSet<>();
@@ -18,6 +18,9 @@ public final class FreePackTest {
     for(String k:Arrays.asList("roaming","5g_available","signal","emergency","satellite","wifi","unknown"))
       if(!FreePack.choices(k).isEmpty())throw new AssertionError(k);
     if(FreePack.owns("stat_sys_data_connected_5g")||FreePack.owns("sexy_free_sos")||FreePack.owns(null))throw new AssertionError("Invalid resource accepted");
-    System.out.println("Free fan pack mapping tests passed");
+    if(FreePack.owns("sexy_free_internet")||FreePack.owns("sexy_free_internet_plus"))throw new AssertionError("Old artwork still exposed");
+    if(!"sexy_free_4ge".equals(FreePack.migrate("sexy_free_internet"))||!"sexy_free_4ge_plus".equals(FreePack.migrate("sexy_free_internet_plus")))throw new AssertionError("Migration failed");
+    if(!"sexy_free_5g_cd".equals(FreePack.migrate("sexy_free_5g_cd")))throw new AssertionError("Existing choice changed");
+    System.out.println("Free fan pack 4.1 mapping and migration tests passed");
   }
 }

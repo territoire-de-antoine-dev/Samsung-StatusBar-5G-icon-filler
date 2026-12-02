@@ -130,11 +130,12 @@ public final class Hook implements IXposedHookInitPackageResources, IXposedHookL
                     String targetGroup=forceAdvanced&&!RegionalProfiles.singapore(carrier)&&group.equals("5g")?"5g_adv":group;
                     ArrayList<String> allowed=allowedByGroup.get(targetGroup);if(allowed==null)continue;
                     String dst=config.getString("style_"+targetGroup,"");
+                    if(FreePack.CARRIER.equals(sourceByGroup.get(targetGroup)))dst=FreePack.migrate(dst);
                     if(migrated&&!allowed.contains(dst)&&!allowed.isEmpty())dst=allowed.get(0);
                     if(!allowed.contains(dst))continue;
                     boolean fan=FreePack.CARRIER.equals(sourceByGroup.get(targetGroup));
                     Drawable target;
-                    if(fan){target=FreeGlyph.create(r,dst);if(target==null)continue;}
+                    if(fan){target=FreeGlyph.create(r,dst,reserve);if(target==null)continue;}
                     else{int to=IconCatalog.id(r,dst);if(to==0)continue;target=r.getDrawable(to,null);}
                     Drawable original=r.getDrawable(from,null);
                     int w=original.getIntrinsicWidth(), h=original.getIntrinsicHeight();
@@ -144,10 +145,10 @@ public final class Hook implements IXposedHookInitPackageResources, IXposedHookL
                     final int ss=3;
                     Bitmap nativeImage=IconCatalog.render(target,tw*ss,th*ss);
                     boolean enlarge=!reserve&&!group.equals("roaming");
-                    int desiredHeight=Math.round((fan&&("5g_cd".equals(FreePack.key(dst))||FreePack.key(dst).startsWith("internet"))?15:12)*r.getDisplayMetrics().density*ss);
+                    int desiredHeight=Math.round(12*r.getDisplayMetrics().density*ss);
                     // Verified regional glyphs retain native geometry and transparent padding.
-                    Bitmap fitted=RegionalProfiles.documented(sourceByGroup.get(targetGroup))?nativeImage:fit(nativeImage,w*ss,h*ss,reserve&&!group.equals("roaming"),enlarge,desiredHeight);
-                    if(enlarge)wideIcons.add(fitted);
+                    Bitmap fitted=(fan||RegionalProfiles.documented(sourceByGroup.get(targetGroup)))?nativeImage:fit(nativeImage,w*ss,h*ss,reserve&&!group.equals("roaming"),enlarge,desiredHeight);
+                    if(enlarge||fan)wideIcons.add(fitted);
                     fitted.setDensity(r.getDisplayMetrics().densityDpi*ss);
                     ids.add(from); images.add(fitted);
                     XposedBridge.log(TAG+src+" -> "+dst+" ("+w+"x"+h+")");
