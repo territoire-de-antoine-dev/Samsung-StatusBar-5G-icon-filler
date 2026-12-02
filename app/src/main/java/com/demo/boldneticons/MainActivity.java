@@ -33,7 +33,7 @@ public final class MainActivity extends Activity {
     private final Map<String,RadioButton> radios=new LinkedHashMap<>();
     private final java.util.concurrent.ExecutorService previews=java.util.concurrent.Executors.newSingleThreadExecutor();
     private final android.util.LruCache<String,Bitmap> previewCache=new android.util.LruCache<String,Bitmap>(4*1024*1024){@Override protected int sizeOf(String key,Bitmap value){return value.getByteCount();}};
-    private CheckBox reserve, hideArrows, forceAdvanced, autoRestart;
+    private CheckBox reserve, hideArrows, forceAdvanced, autoRestart, ecoMode;
     private final Map<String,IconSelection> selections=new LinkedHashMap<>();
     private SharedPreferences prefs;
     private Resources system;
@@ -60,6 +60,8 @@ public final class MainActivity extends Activity {
         reserve=new CheckBox(this);reserve.setText("Réserver de l’espace pour les flèches de trafic");reserve.setChecked(prefs.getBoolean("reserve",true));add(root,reserve,12);
         hideArrows=new CheckBox(this);hideArrows.setText("Masquer les flèches de trafic mobile");hideArrows.setChecked(prefs.getBoolean("hideArrows",false));add(root,hideArrows,8);
         reserve.setEnabled(!hideArrows.isChecked());hideArrows.setOnCheckedChangeListener((v,checked)->reserve.setEnabled(!checked));
+        ecoMode=new CheckBox(this);ecoMode.setText("Mode ultra-éco (recommandé)");ecoMode.setChecked(prefs.getBoolean("ecoMode",true));add(root,ecoMode,8);
+        add(root,text("Aucun hook permanent de dessin, de visibilité ou de redimensionnement en mode ultra-éco. Certaines flèches ou largeurs peuvent dépendre de One UI. Décochez uniquement si un problème d’affichage persiste.",13),4);
         forceAdvanced=new CheckBox(this);forceAdvanced.setText("Style 5G avancée sur toute connexion 5G (cosmétique)");forceAdvanced.setChecked(prefs.getBoolean("forceAdvanced",false));add(root,forceAdvanced,8);
         add(root,text("Affichage uniquement : aucune modification du modem ou de la bande de fréquence.",13),4);
         autoRestart=new CheckBox(this);autoRestart.setText("Redémarrer SystemUI après application (root)");autoRestart.setChecked(prefs.getBoolean("autoRestart",false));add(root,autoRestart,8);
@@ -69,7 +71,7 @@ public final class MainActivity extends Activity {
         export=new Button(this);export.setText("Exporter les icônes natives (ZIP)");export.setEnabled(false);add(root,export,4);
         export.setOnClickListener(v->{Intent i=new Intent(Intent.ACTION_CREATE_DOCUMENT);i.setType("application/zip");i.addCategory(Intent.CATEGORY_OPENABLE);i.putExtra(Intent.EXTRA_TITLE,"Samsung-carrier-icons.zip");startActivityForResult(i,EXPORT);});
         Button refresh=new Button(this);refresh.setText("Actualiser le catalogue");add(root,refresh,4);refresh.setOnClickListener(v->loadCatalog(true));
-        add(root,text("Catalogue 4.1 : pack Free Mobile non officiel, typographie harmonisée. Profils CSC issus des firmwares S23 extraits. Singtel, StarHub et M1 : aucun style distinct établi ; KDDI et SoftBank : CSC non extraits. Les profils vérifiés utilisent les ressources natives locales, sans substitution générique. Activez le module pour SystemUI dans LSPosed. Après application, redémarrez normalement l’appareil pour charger le style.",14),16);
+        add(root,text("Catalogue 4.2 · Ultra-éco : pack Free Mobile non officiel, typographie harmonisée. Profils CSC issus des firmwares S23 extraits. Singtel, StarHub et M1 : aucun style distinct établi ; KDDI et SoftBank : CSC non extraits. Les profils vérifiés utilisent les ressources natives locales, sans substitution générique. Activez le module pour SystemUI dans LSPosed. Après application, redémarrez normalement l’appareil pour charger le style.",14),16);
         loadCatalog(false);
     }
     private static String canonical(String c){return RegionalProfiles.supported(c);}
@@ -237,7 +239,7 @@ public final class MainActivity extends Activity {
         if(!ready||loading)return;
         SharedPreferences.Editor edit=prefs.edit().putInt("schema",7).putString("carrier",carrier)
             .putString("catalogKey",catalogKey).putString("sources",android.text.TextUtils.join(",",names))
-            .putBoolean("reserve",reserve.isChecked()).putBoolean("hideArrows",hideArrows.isChecked())
+            .putBoolean("reserve",reserve.isChecked()).putBoolean("hideArrows",hideArrows.isChecked()).putBoolean("ecoMode",ecoMode.isChecked())
             .putBoolean("forceAdvanced",forceAdvanced.isEnabled()&&forceAdvanced.isChecked())
             .putBoolean("autoRestart",autoRestart.isChecked());
         for(String group:IconCatalog.GROUPS){IconSelection sel=selections.get(group);if(sel==null)sel=IconSelection.stock();edit.putString("style_"+group,sel.name).putString("source_"+group,sel.carrier); }
@@ -250,7 +252,7 @@ public final class MainActivity extends Activity {
             .setNegativeButton("Annuler",null).setPositiveButton("Restaurer",(d,w)->{
                 boolean restart=autoRestart.isChecked();
                 if(!prefs.edit().clear().commit()){status.setText("Restauration impossible.");return;}
-                carrier="original";hideArrows.setChecked(false);forceAdvanced.setChecked(false);reserve.setChecked(true);autoRestart.setChecked(false);
+                carrier="original";hideArrows.setChecked(false);forceAdvanced.setChecked(false);reserve.setChecked(true);autoRestart.setChecked(false);ecoMode.setChecked(true);
                 highlight();showDetails();refreshSystem(restart);
             }).show();
     }

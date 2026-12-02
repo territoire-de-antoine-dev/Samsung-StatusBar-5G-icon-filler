@@ -19,6 +19,7 @@ import de.robv.android.xposed.XC_MethodHook;
 import de.robv.android.xposed.XposedBridge;
 import de.robv.android.xposed.XposedHelpers;
 import de.robv.android.xposed.callbacks.XC_InitPackageResources;
+import de.robv.android.xposed.callbacks.XC_LayoutInflated;
 import de.robv.android.xposed.callbacks.XC_LoadPackage;
 
 public final class Hook implements IXposedHookInitPackageResources, IXposedHookLoadPackage {
@@ -27,6 +28,9 @@ public final class Hook implements IXposedHookInitPackageResources, IXposedHookL
     private static Context context;
     private static boolean applied;
     private static boolean hideArrows;
+    private static boolean ecoMode;
+    private static final java.util.Set<Integer> typeViewIds=new java.util.HashSet<>();
+    private static final java.util.Set<Integer> arrowViewIds=new java.util.HashSet<>();
     private static final java.util.Set<Bitmap> wideIcons=java.util.Collections.newSetFromMap(new java.util.IdentityHashMap<Bitmap,Boolean>());
     private static final java.util.WeakHashMap<android.widget.ImageView,Integer> originalWidths=new java.util.WeakHashMap<>();
     @Override public void handleInitPackageResources(XC_InitPackageResources.InitPackageResourcesParam p) {
@@ -56,11 +60,10 @@ public final class Hook implements IXposedHookInitPackageResources, IXposedHookL
             if (config == null) { XposedBridge.log(TAG+"No configuration; stock icons retained"); return; }
             String carrier = RegionalProfiles.supported(config.getString("carrier","original"));
             hideArrows=config.getBoolean("hideArrows",false);
+            ecoMode=config.getBoolean("ecoMode",true);
             boolean forceAdvanced=config.getBoolean("forceAdvanced",false);
             boolean reserve=!hideArrows&&config.getBoolean("reserve",true);
             if("original".equals(carrier)&&!hideArrows)return;
-            if(hideArrows) installActivityViewHook();
-            if(!"original".equals(carrier)) installSizeHook();
             XResources r = systemResources;
             LinkedHashSet<String> sources = new LinkedHashSet<>();
             for (String n : config.getString("sources","").split(",")) if (IconCatalog.network(n)) sources.add(n);
@@ -77,15 +80,32 @@ public final class Hook implements IXposedHookInitPackageResources, IXposedHookL
             ArrayList<String> catalog=new ArrayList<>(sources);
             java.util.Map<String,ArrayList<String>> allowedByGroup=new java.util.HashMap<>();
             java.util.Map<String,String> sourceByGroup=new java.util.HashMap<>();
-            IconCatalog.ChoiceIndex mixIndex=config.getInt("schema",0)>=7?new IconCatalog.ChoiceIndex(catalog):null;
+            // Only index sources actually selected, rather than every installed operator.
+            java.util.Map<String,java.util.LinkedHashSet<String>> mixedChoices=new java.util.HashMap<>();
+            boolean mixed=config.getInt("schema",0)>=7;
             if(!"original".equals(carrier))for(String group:IconCatalog.GROUPS){
                 String source=config.getInt("schema",0)>=6?config.getString("source_"+group,carrier):carrier;
                 if(!IconSelection.knownSource(source))continue;
-                sourceByGroup.put(group,source);allowedByGroup.put(group,mixIndex==null?IconCatalog.choices(catalog,source,group):IconSelection.allowed(mixIndex,source,group));
+                sourceByGroup.put(group,source);
+                java.util.LinkedHashSet<String> choices=new java.util.LinkedHashSet<>(IconCatalog.choices(catalog,source,group));
+                if(mixed&&!"roaming".equals(group)){
+                    java.util.LinkedHashSet<String> union=mixedChoices.get(source);
+                    if(union==null){
+                        union=new java.util.LinkedHashSet<>();
+                        for(String other:IconCatalog.GROUPS)if(!"roaming".equals(other))union.addAll(IconCatalog.choices(catalog,source,other));
+                        mixedChoices.put(source,union);
+                    }
+                    choices.addAll(union);
+                }
+                allowedByGroup.put(group,new ArrayList<>(choices));
             }
             boolean migrated=config.getInt("schema",0)<(RegionalProfiles.documented(carrier)?5:4);
             ArrayList<Integer> ids = new ArrayList<>();
             ArrayList<Bitmap> images = new ArrayList<>();
+            java.util.HashSet<Integer> replaced=new java.util.HashSet<>();
+            java.util.Map<String,Bitmap> rendered=new java.util.HashMap<>(), fittedCache=new java.util.HashMap<>();
+            final int densityDpi=r.getDisplayMetrics().densityDpi, ss=3;
+            int skipped=0;
             java.util.Map<Integer,Drawable.ConstantState> nativeSignals=new java.util.LinkedHashMap<>();
             if("chn".equals(carrier)){
                 boolean complete=true;for(int level=0;level<=5;level++)if(IconCatalog.id(r,"stat_sys_signal_5level_"+level)==0||IconCatalog.id(r,"stat_sys_signal_w16_chn_"+level)==0)complete=false;
@@ -100,15 +120,18 @@ public final class Hook implements IXposedHookInitPackageResources, IXposedHookL
             for (String src : sources) {
                 try {
                     int from=IconCatalog.id(r,src);
-                    if(from==0||ids.contains(from))continue;
+                    if(from==0||replaced.contains(from))continue;
                     if(hideArrows&&IconCatalog.activity(src)){
                         Drawable d=r.getDrawable(from,null);
                         int w=d.getIntrinsicWidth(),h=d.getIntrinsicHeight();
                         if(w>0&&h>0&&w<=512&&h<=512){
-                            Bitmap transparent=Bitmap.createBitmap(w,h,Bitmap.Config.ARGB_8888);
-                            transparent.setDensity(r.getDisplayMetrics().densityDpi);
-                            ids.add(from);images.add(transparent);
-                            XposedBridge.log(TAG+"Hidden activity drawable "+src);
+                            String key="transparent:"+w+":"+h;
+                            Bitmap transparent=fittedCache.get(key);
+                            if(transparent==null){
+                                transparent=Bitmap.createBitmap(w,h,Bitmap.Config.ARGB_8888);
+                                transparent.setDensity(densityDpi);fittedCache.put(key,transparent);
+                            }
+                            replaced.add(from);ids.add(from);images.add(transparent);
                         }
                         continue;
                     }
@@ -121,9 +144,10 @@ public final class Hook implements IXposedHookInitPackageResources, IXposedHookL
                         Drawable d=r.getDrawable(to,null), old=r.getDrawable(from,null);
                         int sw=old.getIntrinsicWidth(),sh=old.getIntrinsicHeight();
                         if(sw<=0||sh<=0||sw>256||sh>256)continue;
-                        Bitmap signal=IconCatalog.render(d,sw*3,sh*3);
-                        signal.setDensity(r.getDisplayMetrics().densityDpi*3);
-                        ids.add(from);images.add(signal);XposedBridge.log(TAG+"Strength "+src+" -> "+match);continue;
+                        String key="signal:"+to+":"+sw+":"+sh;
+                        Bitmap signal=fittedCache.get(key);
+                        if(signal==null){signal=IconCatalog.render(d,sw*ss,sh*ss);signal.setDensity(densityDpi*ss);fittedCache.put(key,signal);}
+                        replaced.add(from);ids.add(from);images.add(signal);continue;
                     }
                     if(!IconCatalog.usable(src))continue;
                     String group=IconCatalog.group(src);
@@ -133,26 +157,38 @@ public final class Hook implements IXposedHookInitPackageResources, IXposedHookL
                     if(FreePack.CARRIER.equals(sourceByGroup.get(targetGroup)))dst=FreePack.migrate(dst);
                     if(migrated&&!allowed.contains(dst)&&!allowed.isEmpty())dst=allowed.get(0);
                     if(!allowed.contains(dst))continue;
-                    boolean fan=FreePack.CARRIER.equals(sourceByGroup.get(targetGroup));
-                    Drawable target;
-                    if(fan){target=FreeGlyph.create(r,dst,reserve);if(target==null)continue;}
-                    else{int to=IconCatalog.id(r,dst);if(to==0)continue;target=r.getDrawable(to,null);}
-                    Drawable original=r.getDrawable(from,null);
-                    int w=original.getIntrinsicWidth(), h=original.getIntrinsicHeight();
-                    if (w<=0 || h<=0 || w>512 || h>512) continue;
-                    int tw=target.getIntrinsicWidth(), th=target.getIntrinsicHeight();
-                    if (tw<=0 || th<=0 || tw>512 || th>512) continue;
-                    final int ss=3;
-                    Bitmap nativeImage=IconCatalog.render(target,tw*ss,th*ss);
+                    String source=sourceByGroup.get(targetGroup);
+                    boolean fan=FreePack.CARRIER.equals(source);
+                    boolean nativeGeometry=fan||RegionalProfiles.documented(source);
                     boolean enlarge=!reserve&&!group.equals("roaming");
-                    int desiredHeight=Math.round(12*r.getDisplayMetrics().density*ss);
-                    // Verified regional glyphs retain native geometry and transparent padding.
-                    Bitmap fitted=(fan||RegionalProfiles.documented(sourceByGroup.get(targetGroup)))?nativeImage:fit(nativeImage,w*ss,h*ss,reserve&&!group.equals("roaming"),enlarge,desiredHeight);
+                    // Reuse a single rendered bitmap per selected drawing and geometry.
+                    String renderKey=(fan?"fan:":"native:")+dst;
+                    Bitmap nativeImage=rendered.get(renderKey);
+                    if(nativeImage==null){
+                        Drawable target;
+                        if(fan){target=FreeGlyph.create(r,dst,reserve);if(target==null)continue;}
+                        else{int to=IconCatalog.id(r,dst);if(to==0)continue;target=r.getDrawable(to,null);}
+                        int tw=target.getIntrinsicWidth(),th=target.getIntrinsicHeight();
+                        if(tw<=0||th<=0||tw>512||th>512)continue;
+                        nativeImage=IconCatalog.render(target,tw*ss,th*ss);
+                        nativeImage.setDensity(densityDpi*ss);rendered.put(renderKey,nativeImage);
+                    }
+                    Bitmap fitted=nativeImage;
+                    if(!nativeGeometry){
+                        Drawable original=r.getDrawable(from,null);
+                        int w=original.getIntrinsicWidth(),h=original.getIntrinsicHeight();
+                        if(w<=0||h<=0||w>512||h>512)continue;
+                        boolean keepSpace=reserve&&!group.equals("roaming");
+                        String fitKey=renderKey+":"+w+":"+h+":"+keepSpace+":"+enlarge;
+                        fitted=fittedCache.get(fitKey);
+                        if(fitted==null){
+                            fitted=fit(nativeImage,w*ss,h*ss,keepSpace,enlarge,Math.round(12*r.getDisplayMetrics().density*ss));
+                            fitted.setDensity(densityDpi*ss);fittedCache.put(fitKey,fitted);
+                        }
+                    }
                     if(enlarge||fan)wideIcons.add(fitted);
-                    fitted.setDensity(r.getDisplayMetrics().densityDpi*ss);
-                    ids.add(from); images.add(fitted);
-                    XposedBridge.log(TAG+src+" -> "+dst+" ("+w+"x"+h+")");
-                } catch(Throwable t) {XposedBridge.log(TAG+"Skipped "+src+": "+t);}
+                    replaced.add(from);ids.add(from);images.add(fitted);
+                } catch(Throwable t) {skipped++;if(skipped<=3)XposedBridge.log(TAG+"Skipped "+src+": "+t);}
             }
             for (int i=0;i<ids.size();i++) {
                 final Bitmap image=images.get(i);
@@ -166,86 +202,82 @@ public final class Hook implements IXposedHookInitPackageResources, IXposedHookL
                 final Drawable.ConstantState state=e.getValue();
                 r.setReplacement(e.getKey(),new XResources.DrawableLoader(){@Override public Drawable newDrawable(XResources res,int id){return state.newDrawable(res).mutate();}});
             }
-            XposedBridge.log(TAG+"Applied "+ids.size()+" drawable replacements; native CHN signal levels="+nativeSignals.size());
+            int layouts=installMobileLayouts(r);
+            if(!ecoMode){
+                if(hideArrows&&!arrowViewIds.isEmpty())installActivityViewHook();
+                if(!wideIcons.isEmpty()&&!typeViewIds.isEmpty())installSizeHook();
+            }
+            XposedBridge.log(TAG+"4.2 "+(ecoMode?"eco":"compat")+"; replacements="+ids.size()+"; unique rendered="+rendered.size()+"; cached fits="+fittedCache.size()+"; layouts="+layouts+"; skipped="+skipped+"; CHN signals="+nativeSignals.size());
         } catch(Throwable t) {XposedBridge.log(TAG+"Stock fallback: "+t);}
     }
-    private static String viewName(android.view.View v){
-        try{return v.getResources().getResourceEntryName(v.getId()).toLowerCase(java.util.Locale.ROOT);}
-        catch(Throwable ignored){return "";}
+    // Only explicit cellular resource IDs; no ancestor traversal, regex or frame hooks.
+    private static void resolveIds(Resources r,java.util.Set<Integer> out,String... names){
+        for(String name:names){int id=r.getIdentifier(name,"id",IconCatalog.SYSTEMUI);if(id!=0)out.add(id);}
     }
-    private static boolean mobileTree(android.view.View v){
-        for(int i=0;v!=null&&i<12;i++){
-            String n=viewName(v), cl=v.getClass().getName().toLowerCase(java.util.Locale.ROOT);
-            if(n.contains("wifi")||cl.contains("wifi"))return false;
-            if(n.startsWith("mobile_")||n.equals("mobile")||cl.contains("mobileicon")||cl.contains("mobilesignal"))return true;
-            android.view.ViewParent p=v.getParent();
-            v=p instanceof android.view.View?(android.view.View)p:null;
+    private static int installMobileLayouts(XResources r){
+        if(wideIcons.isEmpty()&&!hideArrows)return 0;
+        resolveIds(r,typeViewIds,"mobile_type","mobile_type_image","mobile_type_icon","mobile_data_type","mobile_data_type_icon");
+        resolveIds(r,arrowViewIds,"mobile_in","mobile_out","mobile_inout","mobile_in_out","mobile_out_in",
+            "mobile_activity","mobile_activity_in","mobile_activity_out","mobile_activity_inout",
+            "mobile_data_activity","mobile_data_activity_in","mobile_data_activity_out","mobile_data_activity_inout",
+            "mobile_in_image","mobile_out_image","mobile_inout_image","mobile_activity_container","mobile_data_activity_container");
+        int count=0;
+        java.util.Set<Integer> layouts=new java.util.HashSet<>();
+        for(String name:new String[]{"status_bar_mobile_signal_group","status_bar_mobile_signal_group_new",
+                "status_bar_mobile_signal_group_dual","status_bar_mobile_signal_group_modern","mobile_signal_group","mobile_signal_group_new",
+                "status_bar_mobile_signal_group_single","status_bar_mobile_signal_group_subscreen"}){
+            int id=r.getIdentifier(name,"layout",IconCatalog.SYSTEMUI);
+            if(id==0||!layouts.add(id))continue;
+            try{
+                r.hookLayout(id,new XC_LayoutInflated(){
+                    @Override public void handleLayoutInflated(LayoutInflatedParam p){
+                        try{
+                            android.view.View root=p.view;if(root==null)return;
+                            if(!wideIcons.isEmpty())for(int typeId:typeViewIds){
+                                android.view.View v=root.findViewById(typeId);
+                                if(!(v instanceof android.widget.ImageView))continue;
+                                android.view.ViewGroup.LayoutParams lp=v.getLayoutParams();
+                                if(lp!=null&&lp.width!=android.view.ViewGroup.LayoutParams.WRAP_CONTENT){
+                                    lp.width=android.view.ViewGroup.LayoutParams.WRAP_CONTENT;
+                                    v.setLayoutParams(lp);
+                                }
+                            }
+                            if(hideArrows)for(int arrowId:arrowViewIds){
+                                android.view.View v=root.findViewById(arrowId);
+                                if(v!=null&&v.getVisibility()!=android.view.View.GONE)v.setVisibility(android.view.View.GONE);
+                            }
+                        }catch(Throwable ignored){}
+                    }
+                });count++;
+            }catch(Throwable ignored){}
         }
-        return false;
+        return count;
     }
-    private static boolean isActivityView(android.view.View v){
-        String n=viewName(v);
-        if(n.startsWith("mobile_")&&(n.contains("activity")||n.contains("traffic")||n.contains("arrow")||n.matches("mobile_(?:data_)?(?:in|out|inout|in_out|out_in)(?:_container|_image|_icon)?")))return true;
-        return mobileTree(v)&&(n.matches("(?:data_)?(?:activity|traffic|inout|in_out|out_in|in|out)(?:_(?:container|in|out|inout|icon|image|view))?")||n.matches("(?:data_)?(?:activity|traffic)_(?:in|out|inout)_(?:icon|image|view)"));
-    }
-    private static void hideActivity(android.view.View v){
-        if(hideArrows&&isActivityView(v)&&v.getVisibility()!=android.view.View.GONE){
-            v.setVisibility(android.view.View.GONE);
-            XposedBridge.log(TAG+"Hidden activity view "+viewName(v));
-        }
-    }
+    // Optional compatibility mode only. No drawing or layout-frame hooks.
     private static void installActivityViewHook(){
         try{
             XposedHelpers.findAndHookMethod(android.view.View.class,"setVisibility",int.class,new XC_MethodHook(){
                 @Override protected void beforeHookedMethod(MethodHookParam p){
-                    if(hideArrows&&isActivityView((android.view.View)p.thisObject))p.args[0]=android.view.View.GONE;
+                    if((Integer)p.args[0]!=android.view.View.GONE&&arrowViewIds.contains(((android.view.View)p.thisObject).getId()))
+                        p.args[0]=android.view.View.GONE;
                 }
             });
-        }catch(Throwable t){XposedBridge.log(TAG+"Visibility hook unavailable: "+t);}
-        try{
-            XposedHelpers.findAndHookMethod(android.view.View.class,"layout",int.class,int.class,int.class,int.class,new XC_MethodHook(){
-                @Override protected void afterHookedMethod(MethodHookParam p){hideActivity((android.view.View)p.thisObject);}
-            });
-        }catch(Throwable t){XposedBridge.log(TAG+"Layout hook unavailable: "+t);}
-        try{
-            XposedHelpers.findAndHookMethod(android.widget.ImageView.class,"onDraw",Canvas.class,new XC_MethodHook(){
-                @Override protected void beforeHookedMethod(MethodHookParam p){
-                    if(hideArrows&&isActivityView((android.view.View)p.thisObject))p.setResult(null);
-                }
-            });
-        }catch(Throwable t){XposedBridge.log(TAG+"Draw hook unavailable: "+t);}
-        try{
-            XposedHelpers.findAndHookMethod(android.widget.ImageView.class,"setImageResource",int.class,new XC_MethodHook(){
-                @Override protected void beforeHookedMethod(MethodHookParam p){
-                    if(!hideArrows)return;
-                    android.widget.ImageView v=(android.widget.ImageView)p.thisObject;
-                    if(!mobileTree(v)||!isActivityView(v))return;
-                    try{
-                        String n=v.getResources().getResourceEntryName((Integer)p.args[0]);
-                        if(IconCatalog.activity(n)||n.matches("stat_sys_signal_(?:in|out|inout|in_out|out_in)(?:_.*)?"))p.args[0]=0;
-                    }catch(Throwable ignored){}
-                }
-            });
-        }catch(Throwable t){XposedBridge.log(TAG+"Activity resource hook unavailable: "+t);}
+        }catch(Throwable t){XposedBridge.log(TAG+"Compatibility visibility hook unavailable: "+t);}
     }
     private static void resizeIcon(android.widget.ImageView v){
+        if(!typeViewIds.contains(v.getId()))return;
         Drawable d=v.getDrawable();
-        android.view.ViewGroup.LayoutParams lp=v.getLayoutParams();
-        if(lp==null)return;
         boolean wide=d instanceof BitmapDrawable&&wideIcons.contains(((BitmapDrawable)d).getBitmap());
+        if(!wide&&!originalWidths.containsKey(v))return;
+        android.view.ViewGroup.LayoutParams lp=v.getLayoutParams();if(lp==null)return;
         if(wide){
-            int gap=Math.round(v.getResources().getDisplayMetrics().density);
-            if(v.getPaddingEnd()>gap)v.setPaddingRelative(v.getPaddingStart(),v.getPaddingTop(),gap,v.getPaddingBottom());
-            if(lp instanceof android.view.ViewGroup.MarginLayoutParams){
-                android.view.ViewGroup.MarginLayoutParams ml=(android.view.ViewGroup.MarginLayoutParams)lp;
-                if(ml.getMarginEnd()>gap){ml.setMarginEnd(gap);v.setLayoutParams(ml);}
-            }
             int desired=d.getIntrinsicWidth()+v.getPaddingLeft()+v.getPaddingRight();
             if(desired<=0)return;
-            if(!originalWidths.containsKey(v))originalWidths.put(v,lp.width);
-            if(lp.width!=desired){lp.width=desired;v.setLayoutParams(lp);}
-            if(v.getScaleType()!=android.widget.ImageView.ScaleType.FIT_CENTER)v.setScaleType(android.widget.ImageView.ScaleType.FIT_CENTER);
-        }else if(originalWidths.containsKey(v)){
+            if(lp.width!=desired){
+                if(!originalWidths.containsKey(v))originalWidths.put(v,lp.width);
+                lp.width=desired;v.setLayoutParams(lp);
+            }
+        }else{
             int old=originalWidths.remove(v);
             if(lp.width!=old){lp.width=old;v.setLayoutParams(lp);}
         }
@@ -256,15 +288,17 @@ public final class Hook implements IXposedHookInitPackageResources, IXposedHookL
                 try{resizeIcon((android.widget.ImageView)p.thisObject);}catch(Throwable ignored){}
             }
         };
-        try{XposedHelpers.findAndHookMethod(android.widget.ImageView.class,"setImageDrawable",Drawable.class,change);}catch(Throwable t){XposedBridge.log(TAG+"Drawable size hook: "+t);}
-        try{XposedHelpers.findAndHookMethod(android.widget.ImageView.class,"setImageResource",int.class,change);}catch(Throwable t){XposedBridge.log(TAG+"Resource size hook: "+t);}
-        try{XposedHelpers.findAndHookMethod(android.widget.ImageView.class,"onAttachedToWindow",change);}catch(Throwable t){XposedBridge.log(TAG+"Attach size hook: "+t);}
+        try{XposedHelpers.findAndHookMethod(android.widget.ImageView.class,"setImageDrawable",Drawable.class,change);}catch(Throwable t){XposedBridge.log(TAG+"Compatibility drawable hook: "+t);}
+        try{XposedHelpers.findAndHookMethod(android.widget.ImageView.class,"setImageResource",int.class,change);}catch(Throwable t){XposedBridge.log(TAG+"Compatibility resource hook: "+t);}
     }
     // Fit only visible pixels. Keep the lower portion free for Samsung's separate traffic arrows.
     static Bitmap fit(Bitmap input,int w,int h,boolean reserve,boolean enlarge,int desiredHeight) {
         int l=input.getWidth(),t=input.getHeight(),r=0,b=0;
-        for(int y=0;y<input.getHeight();y++) for(int x=0;x<input.getWidth();x++) {
-            if ((input.getPixel(x,y)>>>24)>12) {l=Math.min(l,x);t=Math.min(t,y);r=Math.max(r,x+1);b=Math.max(b,y+1);}
+        int iw=input.getWidth(),ih=input.getHeight();
+        int[] row=new int[iw];
+        for(int y=0;y<ih;y++){
+            input.getPixels(row,0,iw,0,y,iw,1);
+            for(int x=0;x<iw;x++)if((row[x]>>>24)>12){l=Math.min(l,x);t=Math.min(t,y);r=Math.max(r,x+1);b=Math.max(b,y+1);}
         }
         if(r<=l || b<=t) return Bitmap.createScaledBitmap(input,w,h,true);
         int area=reserve ? Math.max(1,Math.round(h*.70f)) : h;
