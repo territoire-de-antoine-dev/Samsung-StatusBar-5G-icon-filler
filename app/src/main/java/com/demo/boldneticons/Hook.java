@@ -54,7 +54,7 @@ public final class Hook implements IXposedHookInitPackageResources, IXposedHookL
         try {
             Bundle config = context.getContentResolver().call(ConfigProvider.URI,"readStyle",null,null);
             if (config == null) { XposedBridge.log(TAG+"No configuration; stock icons retained"); return; }
-            String carrier = config.getString("carrier","original");
+            String carrier = RegionalProfiles.supported(config.getString("carrier","original"));
             hideArrows=config.getBoolean("hideArrows",false);
             boolean forceAdvanced=config.getBoolean("forceAdvanced",false);
             boolean reserve=!hideArrows&&config.getBoolean("reserve",true);
@@ -77,7 +77,7 @@ public final class Hook implements IXposedHookInitPackageResources, IXposedHookL
             ArrayList<String> catalog=new ArrayList<>(sources);
             java.util.Map<String,ArrayList<String>> allowedByGroup=new java.util.HashMap<>();
             if(!"original".equals(carrier))for(String group:IconCatalog.GROUPS)allowedByGroup.put(group,IconCatalog.choices(catalog,carrier,group));
-            boolean migrated=config.getInt("schema",0)<4;
+            boolean migrated=config.getInt("schema",0)<(RegionalProfiles.documented(carrier)?5:4);
             ArrayList<Integer> ids = new ArrayList<>();
             ArrayList<Bitmap> images = new ArrayList<>();
             java.util.Map<Integer,Drawable.ConstantState> nativeSignals=new java.util.LinkedHashMap<>();
@@ -137,7 +137,8 @@ public final class Hook implements IXposedHookInitPackageResources, IXposedHookL
                     Bitmap nativeImage=IconCatalog.render(target,tw*ss,th*ss);
                     boolean enlarge=!reserve&&!group.equals("roaming");
                     int desiredHeight=Math.round(12*r.getDisplayMetrics().density*ss);
-                    Bitmap fitted=fit(nativeImage,w*ss,h*ss,reserve&&!group.equals("roaming"),enlarge,desiredHeight);
+                    // Verified regional glyphs retain native geometry and transparent padding.
+                    Bitmap fitted=RegionalProfiles.documented(carrier)?nativeImage:fit(nativeImage,w*ss,h*ss,reserve&&!group.equals("roaming"),enlarge,desiredHeight);
                     if(enlarge)wideIcons.add(fitted);
                     fitted.setDensity(r.getDisplayMetrics().densityDpi*ss);
                     ids.add(from); images.add(fitted);

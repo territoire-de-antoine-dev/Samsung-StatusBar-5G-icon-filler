@@ -69,10 +69,10 @@ public final class MainActivity extends Activity {
         export=new Button(this);export.setText("Exporter les icônes natives (ZIP)");export.setEnabled(false);add(root,export,4);
         export.setOnClickListener(v->{Intent i=new Intent(Intent.ACTION_CREATE_DOCUMENT);i.setType("application/zip");i.addCategory(Intent.CATEGORY_OPENABLE);i.putExtra(Intent.EXTRA_TITLE,"Samsung-carrier-icons.zip");startActivityForResult(i,EXPORT);});
         Button refresh=new Button(this);refresh.setText("Actualiser le catalogue");add(root,refresh,4);refresh.setOnClickListener(v->loadCatalog(true));
-        add(root,text("Catalogue 3.7 : Japon, Canada et Singapour comparés. Les profils CSC utilisent uniquement des ressources natives locales. Les configurations de référence viennent de modèles Android 17 plus récents ; les profils non documentés ne sont pas simulés. Activez le module pour SystemUI dans LSPosed. Après application, redémarrez normalement l’appareil pour charger le style.",14),16);
+        add(root,text("Catalogue 3.8 : profils CSC issus des firmwares S23 extraits. Singtel, StarHub et M1 : aucun style distinct établi ; KDDI et SoftBank : CSC non extraits. Les profils vérifiés utilisent les ressources natives locales, sans substitution générique. Activez le module pour SystemUI dans LSPosed. Après application, redémarrez normalement l’appareil pour charger le style.",14),16);
         loadCatalog(false);
     }
-    private static String canonical(String c){return RegionalProfiles.canada(c)?"rwc":RegionalProfiles.singapore(c)?"sin":c;}
+    private static String canonical(String c){return RegionalProfiles.supported(c);}
     private void loadCatalog(boolean force){
         if(loading)return;
         loading=true;ready=false;apply.setEnabled(false);export.setEnabled(false);
@@ -115,10 +115,11 @@ public final class MainActivity extends Activity {
             LinearLayout row=new LinearLayout(this);row.setGravity(Gravity.CENTER_VERTICAL);row.setPadding(dp(14),dp(12),dp(14),dp(12));
             GradientDrawable shape=bg(selected?0x223f73eb:0x12888888,20);if(selected)shape.setStroke(dp(2),BLUE);row.setBackground(shape);
             RadioButton radio=new RadioButton(this);radio.setChecked(selected);radio.setClickable(false);radio.setFocusable(false);row.addView(radio);
-            LinearLayout body=column();TextView name=text("rwc".equals(c)?"Canada — Rogers / Bell / Telus":"sin".equals(c)?"Singapour — Singtel / StarHub / M1":IconCatalog.LABELS[i],19);name.setTypeface(null,android.graphics.Typeface.BOLD);body.addView(name);
-            body.addView(text(c.equals("original")?"Restaurer le style système":countStyles(c)+" familles réseau disponibles",13));
+            LinearLayout body=column();TextView name=text(IconCatalog.LABELS[i],19);name.setTypeface(null,android.graphics.Typeface.BOLD);body.addView(name);
+            body.addView(text(c.equals("original")?"Restaurer le style système":countStyles(c)+" familles réseau disponibles"+(RegionalProfiles.canada(c)?" · style partagé Canada":RegionalProfiles.japan(c)?" · One Shaped":""),13));
             row.addView(body,new LinearLayout.LayoutParams(0,-2,1));
             if(!a.isEmpty()&&system!=null){ImageView image=new ImageView(this);image.setBackground(bg(0xff263342,9));image.setPadding(dp(8),dp(6),dp(8),dp(6));row.addView(image,new LinearLayout.LayoutParams(dp(64),dp(42)));preview(image,a.get(0));}
+            if(RegionalProfiles.documented(c)&&system!=null){ArrayList<String> plus=choices(c,true);if(!plus.isEmpty()){ImageView image=new ImageView(this);image.setBackground(bg(0xff263342,9));image.setPadding(dp(6),dp(6),dp(6),dp(6));row.addView(image,new LinearLayout.LayoutParams(dp(54),dp(42)));preview(image,plus.get(0));}}
             rows.put(c,row);radios.put(c,radio);
             row.setOnClickListener(v->{if(loading||c.equals(carrier))return;carrier=c;highlight();showDetails();});add(options,row,8);
         }
@@ -129,7 +130,7 @@ public final class MainActivity extends Activity {
         forceAdvanced.setEnabled(!"original".equals(carrier)&&!RegionalProfiles.singapore(carrier));
         if(RegionalProfiles.singapore(carrier))forceAdvanced.setChecked(false);
         if("original".equals(carrier)){add(details,text("Icônes système d’origine. Le masquage des flèches reste indépendant.",15),4);apply.setEnabled(ready);return;}
-        if(RegionalProfiles.documented(carrier))add(details,text(RegionalProfiles.canada(carrier)?"Style partagé : LTE et 5G+ agrandie. Pas de variante graphique distincte vérifiée pour Rogers, Bell ou Telus.":"Style partagé : 5G standard, variante 5G+ facultative. Pas de variante distincte vérifiée pour Singtel, StarHub ou M1.",14),6);
+        if(RegionalProfiles.documented(carrier))add(details,text(RegionalProfiles.description(carrier),14),6);
         int unavailable=0;
         for(int i=0;i<IconCatalog.GROUPS.length;i++){
             String group=IconCatalog.GROUPS[i];ArrayList<String> available=choices(carrier,group);
@@ -151,7 +152,7 @@ public final class MainActivity extends Activity {
         row.addView(spinner,new LinearLayout.LayoutParams(0,-2,1));add(details,row,5);
         if(entries.size()==1)add(details,text(RegionalProfiles.documented(carrier)?"Aucun changement documenté ou ressource locale absente.":"Aucune ressource native correspondante trouvée.",13),4);
         String stored=carrier.equals(canonical(prefs.getString("carrier","")))?prefs.getString("style_"+group,group.equals("5g")?prefs.getString("normal",""):group.equals("5g_adv")?prefs.getString("enhanced",""):""):"";
-        boolean hasStored=carrier.equals(canonical(prefs.getString("carrier","")))&&prefs.getInt("schema",0)>=4&&prefs.contains("style_"+group);
+        boolean hasStored=carrier.equals(canonical(prefs.getString("carrier","")))&&prefs.getInt("schema",0)>=(RegionalProfiles.documented(carrier)?5:4)&&prefs.contains("style_"+group);
         spinner.setSelection(hasStored?Math.max(0,entries.indexOf(stored)):(entries.contains(stored)&&!stored.isEmpty()?entries.indexOf(stored):entries.size()>1?1:0));
         spinner.setOnItemSelectedListener(new android.widget.AdapterView.OnItemSelectedListener(){
             @Override public void onItemSelected(AdapterView<?> p,View v,int pos,long id){preview(image,pos==0?"":entries.get(pos));updateApply();}
@@ -187,7 +188,7 @@ public final class MainActivity extends Activity {
     private void updateApply(){if(apply!=null)apply.setEnabled(ready);}
     private void save(){
         if(!ready||loading)return;
-        SharedPreferences.Editor edit=prefs.edit().putInt("schema",4).putString("carrier",carrier)
+        SharedPreferences.Editor edit=prefs.edit().putInt("schema",5).putString("carrier",carrier)
             .putString("catalogKey",catalogKey).putString("sources",android.text.TextUtils.join(",",names))
             .putBoolean("reserve",reserve.isChecked()).putBoolean("hideArrows",hideArrows.isChecked())
             .putBoolean("forceAdvanced",forceAdvanced.isEnabled()&&forceAdvanced.isChecked())
