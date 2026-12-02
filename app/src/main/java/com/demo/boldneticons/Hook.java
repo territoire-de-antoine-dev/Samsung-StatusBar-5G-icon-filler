@@ -2,137 +2,127 @@ package com.demo.boldneticons;
 
 import android.app.Application;
 import android.content.Context;
-import android.content.res.Resources;
-import android.content.res.XResources;
-import android.graphics.Bitmap;
 import android.graphics.Canvas;
-import android.graphics.Paint;
-import android.graphics.Rect;
-import android.graphics.drawable.BitmapDrawable;
-import android.graphics.drawable.Drawable;
 import android.os.Bundle;
-import java.util.ArrayList;
-import java.util.LinkedHashSet;
-import de.robv.android.xposed.IXposedHookInitPackageResources;
+import java.lang.reflect.Method;
+import java.util.Map;
+import java.util.HashMap;
 import de.robv.android.xposed.IXposedHookLoadPackage;
 import de.robv.android.xposed.XC_MethodHook;
 import de.robv.android.xposed.XposedBridge;
 import de.robv.android.xposed.XposedHelpers;
-import de.robv.android.xposed.callbacks.XC_InitPackageResources;
 import de.robv.android.xposed.callbacks.XC_LoadPackage;
 
-public final class Hook implements IXposedHookInitPackageResources, IXposedHookLoadPackage {
-    static final String TAG = "[VzwIcons] ";
-    private static XResources systemResources;
-    private static Context context;
-    private static boolean applied;
-    private static boolean hideArrows;
-    private static final java.util.Set<Bitmap> wideIcons=java.util.Collections.newSetFromMap(new java.util.IdentityHashMap<Bitmap,Boolean>());
-    private static final java.util.WeakHashMap<android.widget.ImageView,Integer> originalWidths=new java.util.WeakHashMap<>();
-    @Override public void handleInitPackageResources(XC_InitPackageResources.InitPackageResourcesParam p) {
-        if (!IconCatalog.SYSTEMUI.equals(p.packageName)) return;
-        synchronized (Hook.class) { systemResources = p.res; applyIfReady(); }
-    }
+public final class Hook implements IXposedHookLoadPackage {
+    static final String TAG="[VzwIcons] ";
+    private static boolean applied,hideArrows;
+    private static String branding="";
+    private static boolean forceAdvanced;
+    private static final ThreadLocal<Integer> depth=new ThreadLocal<>();
+    private static final String CARRIER="com.android.systemui.statusbar.pipeline.carrier.";
+    private static final String MOBILE="com.android.systemui.statusbar.pipeline.mobile.domain.interactor.";
     @Override public void handleLoadPackage(XC_LoadPackage.LoadPackageParam p) {
-        if (!IconCatalog.SYSTEMUI.equals(p.packageName) || !IconCatalog.SYSTEMUI.equals(p.processName)) return;
-        XposedHelpers.findAndHookMethod(Application.class, "attach", Context.class, new XC_MethodHook() {
-            @Override protected void afterHookedMethod(MethodHookParam param) {
-                Context c = (Context) param.args[0];
-                if (!IconCatalog.SYSTEMUI.equals(c.getPackageName())) return;
-                synchronized (Hook.class) {
-                    context = c;
-                    Resources r = c.getResources();
-                    if (r instanceof XResources) systemResources = (XResources)r;
-                    applyIfReady();
+        if(!IconCatalog.SYSTEMUI.equals(p.packageName)||!IconCatalog.SYSTEMUI.equals(p.processName))return;
+        XposedHelpers.findAndHookMethod(Application.class,"attach",Context.class,new XC_MethodHook(){
+            @Override protected void afterHookedMethod(MethodHookParam param){
+                Context c=(Context)param.args[0];
+                if(!IconCatalog.SYSTEMUI.equals(c.getPackageName()))return;
+                synchronized(Hook.class){
+                    if(applied)return;applied=true;
+                    try{
+                        Bundle b=c.getContentResolver().call(ConfigProvider.URI,"readStyle",null,null);
+                        if(b==null)return;
+                        String selected=b.getString("carrier","original");
+                        branding="att".equals(selected)?"ATT":"vzw".equals(selected)?"VZW":"tmo".equals(selected)?"TMB":"";
+                        hideArrows=b.getBoolean("hideArrows",false);
+                        forceAdvanced=b.getBoolean("forceAdvanced",false);
+                        if(!branding.isEmpty())installNative(p.classLoader);
+                        if(hideArrows)installActivityViewHook();
+                    }catch(Throwable t){XposedBridge.log(TAG+"Stock fallback: "+t);}
                 }
             }
         });
     }
-    private static void applyIfReady() {
-        if (applied || context == null || systemResources == null) return;
-        applied = true;
-        try {
-            Bundle config = context.getContentResolver().call(ConfigProvider.URI,"readStyle",null,null);
-            if (config == null) { XposedBridge.log(TAG+"No configuration; stock icons retained"); return; }
-            String carrier = config.getString("carrier","original");
-            hideArrows=config.getBoolean("hideArrows",false);
-            boolean forceAdvanced=config.getBoolean("forceAdvanced",false);
-            boolean reserve=!hideArrows&&config.getBoolean("reserve",true);
-            if("original".equals(carrier)&&!hideArrows)return;
-            if(hideArrows) installActivityViewHook();
-            if(!"original".equals(carrier)) installSizeHook();
-            XResources r = systemResources;
-            LinkedHashSet<String> sources = new LinkedHashSet<>();
-            for (String n : config.getString("sources","").split(",")) if (IconCatalog.network(n)) sources.add(n);
-            for (String n : new String[]{"stat_sys_data_connected_5g","stat_sys_data_connected_5g_plus",
-                    "stat_sys_data_connected_5g_plus_enlarged","ic_5g_mobiledata","ic_5g_plus_mobiledata"})
-                sources.add(n);
-            if(hideArrows)for(String n:new String[]{"stat_sys_data_activity_in","stat_sys_data_activity_out","stat_sys_data_activity_inout","stat_sys_data_in","stat_sys_data_out","stat_sys_data_inout","ic_mobile_activity_in","ic_mobile_activity_out","ic_mobile_activity_inout"})sources.add(n);
-            // Include carrier strength variants even with a configuration saved by 3.1.
-            for(String n:IconCatalog.discover(r))if(IconCatalog.signalKey(n)!=null)sources.add(n);
-            ArrayList<Integer> ids = new ArrayList<>();
-            ArrayList<Bitmap> images = new ArrayList<>();
-            // Snapshot all native drawables before installing any replacement; avoid forwarding loops.
-            for (String src : sources) {
-                try {
-                    int from=IconCatalog.id(r,src);
-                    if(from==0||ids.contains(from))continue;
-                    if(hideArrows&&IconCatalog.activity(src)){
-                        Drawable d=r.getDrawable(from,null);
-                        int w=d.getIntrinsicWidth(),h=d.getIntrinsicHeight();
-                        if(w>0&&h>0&&w<=512&&h<=512){
-                            Bitmap transparent=Bitmap.createBitmap(w,h,Bitmap.Config.ARGB_8888);
-                            transparent.setDensity(r.getDisplayMetrics().densityDpi);
-                            ids.add(from);images.add(transparent);
-                            XposedBridge.log(TAG+"Hidden activity drawable "+src);
-                        }
-                        continue;
+    private static boolean scoped(){Integer d=depth.get();return d!=null&&d>0;}
+    private static void enter(){Integer d=depth.get();depth.set(d==null?1:d+1);}
+    private static void leave(){Integer d=depth.get();if(d==null||d<=1)depth.remove();else depth.set(d-1);}
+    private static boolean hookScope(ClassLoader cl,String className,String method,boolean typeLambda){
+        try{
+            Class<?> cls=XposedHelpers.findClass(className,cl);
+            int count=0;
+            for(Method f:cls.getDeclaredMethods()){
+                if(!f.getName().equals(method))continue;
+                if(typeLambda&&f.getParameterTypes().length!=1)continue;
+                XposedBridge.hookMethod(f,new XC_MethodHook(){
+                    @Override protected void beforeHookedMethod(MethodHookParam p){
+                        enter();
+                        if(!typeLambda)return;
+                        try{
+                            Object group=XposedHelpers.getObjectField(p.thisObject,"L$0");
+                            if(group==null)return;
+                            String name=String.valueOf(XposedHelpers.getObjectField(group,"name"));
+                            String normalized=name.toLowerCase(java.util.Locale.ROOT);
+                            if(normalized.contains("unknown")||normalized.contains("disabled")||normalized.contains("not_default")||normalized.contains("carrier_network_change")||normalized.contains("emergency")||normalized.contains("satellite"))return;
+                            // Ask Samsung to consult its actual carrier override table for this group.
+                            Object interactor=XposedHelpers.getObjectField(p.thisObject,"this$0");
+                            Object resource=XposedHelpers.getObjectField(interactor,"dataIconResource");
+                            Object tables=XposedHelpers.getObjectField(resource,"carrierIconOverrides");
+                            if(!(tables instanceof Map))return;
+                            Object table=((Map<?,?>)tables).get(branding);
+                            if(!(table instanceof Map))return;
+                            Map<?,?> icons=(Map<?,?>)table;
+                            if(forceAdvanced){
+                                Class<?> telephony=XposedHelpers.findClass("com.android.settingslib.mobile.TelephonyIcons",cl);
+                                Object connected=XposedHelpers.getStaticObjectField(telephony,"NR_5G_CONNECTED");
+                                Object advanced=XposedHelpers.getStaticObjectField(telephony,"NR_5G_CONNECTED_PLUS");
+                                if(group==connected&&advanced!=null){
+                                    String key=String.valueOf(XposedHelpers.getObjectField(advanced,"name"));
+                                    if(icons.containsKey(key)){group=advanced;name=key;XposedHelpers.setObjectField(p.thisObject,"L$0",group);}
+                                }
+                            }
+                            if(icons.containsKey(name))XposedHelpers.setBooleanField(p.thisObject,"Z$0",true);
+                        }catch(Throwable ignored){}
                     }
-                    if("original".equals(carrier))continue;
-                    if(IconCatalog.signalKey(src)!=null){
-                        String match=IconCatalog.signalTarget(sources,src,carrier);
-                        int to=IconCatalog.id(r,match);
-                        if(to==0||from==to)continue;
-                        Drawable d=r.getDrawable(to,null), old=r.getDrawable(from,null);
-                        int sw=old.getIntrinsicWidth(),sh=old.getIntrinsicHeight();
-                        if(sw<=0||sh<=0||sw>256||sh>256)continue;
-                        Bitmap signal=IconCatalog.render(d,sw*3,sh*3);
-                        signal.setDensity(r.getDisplayMetrics().densityDpi*3);
-                        ids.add(from);images.add(signal);XposedBridge.log(TAG+"Strength "+src+" -> "+match);continue;
-                    }
-                    if(!IconCatalog.usable(src))continue;
-                    String group=IconCatalog.group(src);
-                    String targetGroup=forceAdvanced&&group.equals("5g")?"5g_adv":group;
-                    String dst=config.getString("style_"+targetGroup,"");
-                    if(!IconCatalog.usable(dst)||!carrier.equals(IconCatalog.carrier(dst))||!targetGroup.equals(IconCatalog.group(dst)))continue;
-                    int to=IconCatalog.id(r,dst);
-                    if(to==0)continue;
-                    Drawable original=r.getDrawable(from,null), target=r.getDrawable(to,null);
-                    int w=original.getIntrinsicWidth(), h=original.getIntrinsicHeight();
-                    if (w<=0 || h<=0 || w>512 || h>512) continue;
-                    int tw=target.getIntrinsicWidth(), th=target.getIntrinsicHeight();
-                    if (tw<=0 || th<=0 || tw>512 || th>512) continue;
-                    final int ss=3;
-                    Bitmap nativeImage=IconCatalog.render(target,tw*ss,th*ss);
-                    boolean enlarge=!reserve&&!group.equals("roaming");
-                    int desiredHeight=Math.round(12*r.getDisplayMetrics().density*ss);
-                    Bitmap fitted=fit(nativeImage,w*ss,h*ss,reserve&&!group.equals("roaming"),enlarge,desiredHeight);
-                    if(enlarge)wideIcons.add(fitted);
-                    fitted.setDensity(r.getDisplayMetrics().densityDpi*ss);
-                    ids.add(from); images.add(fitted);
-                    XposedBridge.log(TAG+src+" -> "+dst+" ("+w+"x"+h+")");
-                } catch(Throwable t) {XposedBridge.log(TAG+"Skipped "+src+": "+t);}
-            }
-            for (int i=0;i<ids.size();i++) {
-                final Bitmap image=images.get(i);
-                r.setReplacement(ids.get(i),new XResources.DrawableLoader() {
-                    @Override public Drawable newDrawable(XResources res,int id) {
-                        BitmapDrawable d=new BitmapDrawable(res,image);d.setFilterBitmap(true);d.setAntiAlias(true);return d.mutate();
-                    }
+                    @Override protected void afterHookedMethod(MethodHookParam p){leave();}
                 });
+                count++;
             }
-            XposedBridge.log(TAG+"Applied "+ids.size()+" drawable replacements");
-        } catch(Throwable t) {XposedBridge.log(TAG+"Stock fallback: "+t);}
+            if(count>0)XposedBridge.log(TAG+"Native scope "+className+"."+method+" ("+count+")");
+            return count>0;
+        }catch(Throwable t){XposedBridge.log(TAG+"Native method unavailable: "+className+"."+method+": "+t);return false;}
+    }
+    private static void installNative(ClassLoader cl){
+        // No global CSC/CarrierFeature changes: overrides exist only inside native RAT icon mapping.
+        try{
+            Class<?> common=XposedHelpers.findClass(CARRIER+"CommonUtil",cl);
+            XposedHelpers.findAndHookMethod(common,"getIconBranding",int.class,new XC_MethodHook(){
+                @Override protected void beforeHookedMethod(MethodHookParam p){if(scoped())p.setResult(branding);}
+            });
+            Class<?> mediator=XposedHelpers.findClass(CARRIER+"CarrierInfraMediatorImpl",cl);
+            Class<?> values=XposedHelpers.findClass(CARRIER+"CarrierInfraMediator$Values",cl);
+            XposedHelpers.findAndHookMethod(mediator,"get",values,int.class,Object[].class,new XC_MethodHook(){
+                @Override protected void beforeHookedMethod(MethodHookParam p){
+                    if(scoped()&&p.args[0] instanceof Enum&&"ICON_BRANDING".equals(((Enum<?>)p.args[0]).name()))p.setResult(branding);
+                }
+            });
+        }catch(Throwable t){XposedBridge.log(TAG+"Native branding unavailable; stock retained: "+t);return;}
+        boolean group=hookScope(cl,MOBILE+"MobileIconInteractorImpl$networkTypeIconGroup$1","invokeSuspend",true);
+        if(group){
+            hookScope(cl,MOBILE+"MobileDataIconResource","mapIconSets",false);
+            hookScope(cl,MOBILE+"MobileIconInteractorImpl$updatedMobileIconMapping$1","invokeSuspend",false);
+            XposedBridge.log(TAG+"Native carrier tables enabled: "+branding+"; no bitmap or layout scaling");
+        }else XposedBridge.log(TAG+"Native pipeline incompatible; stock icons retained");
+        // Preserve the actual maximum and current signal level. Samsung selects its original
+        // four/five-level resource family itself, including native no-service and emergency states.
+        try{
+            Class<?> signal=XposedHelpers.findClass("com.android.systemui.statusbar.pipeline.mobile.ui.util.MobileSignalIconResource",cl);
+            XposedHelpers.findAndHookMethod(signal,"getMobileSignalIconGroup",int.class,int.class,boolean.class,new XC_MethodHook(){
+                private boolean logged;
+                @Override protected void afterHookedMethod(MethodHookParam p){
+                    if(!logged&&p.getResult() instanceof int[]){logged=true;XposedBridge.log(TAG+"Native signal family: "+((int[])p.getResult()).length+" states; actual levels unchanged");}
+                }
+            });
+        }catch(Throwable t){XposedBridge.log(TAG+"Signal pipeline diagnostic unavailable; stock signal retained");}
     }
     private static String viewName(android.view.View v){
         try{return v.getResources().getResourceEntryName(v.getId()).toLowerCase(java.util.Locale.ROOT);}
@@ -192,54 +182,5 @@ public final class Hook implements IXposedHookInitPackageResources, IXposedHookL
                 }
             });
         }catch(Throwable t){XposedBridge.log(TAG+"Activity resource hook unavailable: "+t);}
-    }
-    private static void resizeIcon(android.widget.ImageView v){
-        Drawable d=v.getDrawable();
-        android.view.ViewGroup.LayoutParams lp=v.getLayoutParams();
-        if(lp==null)return;
-        boolean wide=d instanceof BitmapDrawable&&wideIcons.contains(((BitmapDrawable)d).getBitmap());
-        if(wide){
-            int gap=Math.round(v.getResources().getDisplayMetrics().density);
-            if(v.getPaddingEnd()>gap)v.setPaddingRelative(v.getPaddingStart(),v.getPaddingTop(),gap,v.getPaddingBottom());
-            if(lp instanceof android.view.ViewGroup.MarginLayoutParams){
-                android.view.ViewGroup.MarginLayoutParams ml=(android.view.ViewGroup.MarginLayoutParams)lp;
-                if(ml.getMarginEnd()>gap){ml.setMarginEnd(gap);v.setLayoutParams(ml);}
-            }
-            int desired=d.getIntrinsicWidth()+v.getPaddingLeft()+v.getPaddingRight();
-            if(desired<=0)return;
-            if(!originalWidths.containsKey(v))originalWidths.put(v,lp.width);
-            if(lp.width!=desired){lp.width=desired;v.setLayoutParams(lp);}
-            if(v.getScaleType()!=android.widget.ImageView.ScaleType.FIT_CENTER)v.setScaleType(android.widget.ImageView.ScaleType.FIT_CENTER);
-        }else if(originalWidths.containsKey(v)){
-            int old=originalWidths.remove(v);
-            if(lp.width!=old){lp.width=old;v.setLayoutParams(lp);}
-        }
-    }
-    private static void installSizeHook(){
-        XC_MethodHook change=new XC_MethodHook(){
-            @Override protected void afterHookedMethod(MethodHookParam p){
-                try{resizeIcon((android.widget.ImageView)p.thisObject);}catch(Throwable ignored){}
-            }
-        };
-        try{XposedHelpers.findAndHookMethod(android.widget.ImageView.class,"setImageDrawable",Drawable.class,change);}catch(Throwable t){XposedBridge.log(TAG+"Drawable size hook: "+t);}
-        try{XposedHelpers.findAndHookMethod(android.widget.ImageView.class,"setImageResource",int.class,change);}catch(Throwable t){XposedBridge.log(TAG+"Resource size hook: "+t);}
-        try{XposedHelpers.findAndHookMethod(android.widget.ImageView.class,"onAttachedToWindow",change);}catch(Throwable t){XposedBridge.log(TAG+"Attach size hook: "+t);}
-    }
-    // Fit only visible pixels. Keep the lower portion free for Samsung's separate traffic arrows.
-    static Bitmap fit(Bitmap input,int w,int h,boolean reserve,boolean enlarge,int desiredHeight) {
-        int l=input.getWidth(),t=input.getHeight(),r=0,b=0;
-        for(int y=0;y<input.getHeight();y++) for(int x=0;x<input.getWidth();x++) {
-            if ((input.getPixel(x,y)>>>24)>12) {l=Math.min(l,x);t=Math.min(t,y);r=Math.max(r,x+1);b=Math.max(b,y+1);}
-        }
-        if(r<=l || b<=t) return Bitmap.createScaledBitmap(input,w,h,true);
-        int area=reserve ? Math.max(1,Math.round(h*.70f)) : h;
-        int glyphHeight=enlarge?Math.max(1,Math.min(desiredHeight,area)):area;
-        if(enlarge)w=Math.max(1,Math.round((float)(r-l)*glyphHeight/(b-t)));
-        float scale=Math.min((float)w/(r-l),(float)glyphHeight/(b-t));
-        int dw=Math.max(1,Math.round((r-l)*scale)), dh=Math.max(1,Math.round((b-t)*scale));
-        int x=(w-dw)/2,y=(area-dh)/2;
-        Bitmap result=Bitmap.createBitmap(w,h,Bitmap.Config.ARGB_8888);
-        new Canvas(result).drawBitmap(input,new Rect(l,t,r,b),new Rect(x,y,x+dw,y+dh),new Paint(Paint.ANTI_ALIAS_FLAG|Paint.FILTER_BITMAP_FLAG));
-        return result;
     }
 }

@@ -62,7 +62,7 @@ final class IconCatalog {
             && token(n,"activity|traffic|arrow|arrows|in|out|inout|in_out|out_in|updown") && group(n).isEmpty()
             && !token(n,"disabled|disconnected|cross|blocked|off|no|none");
     }
-    static boolean network(String n){return !group(n).isEmpty()||activity(n)||signalKey(n)!=null;}
+    static boolean network(String n){return !group(n).isEmpty()||activity(n)||signalKey(n)!=null||n.matches("stat_sys_signal_5level_[0-5]");}
     // Only explicit numbered cellular strength assets, never emergency or no-service indicators.
     static String signalKey(String name){
         String n=name.toLowerCase(Locale.ROOT).replaceAll("_(?:att|at_t|vzw|vzn|verizon|tmo|tmb|tmobile|t_mobile)(?=_|$)","");
