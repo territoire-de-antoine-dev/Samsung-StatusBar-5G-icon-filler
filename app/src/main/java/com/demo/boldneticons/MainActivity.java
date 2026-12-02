@@ -69,7 +69,7 @@ public final class MainActivity extends Activity {
         export=new Button(this);export.setText("Exporter les icônes natives (ZIP)");export.setEnabled(false);add(root,export,4);
         export.setOnClickListener(v->{Intent i=new Intent(Intent.ACTION_CREATE_DOCUMENT);i.setType("application/zip");i.addCategory(Intent.CATEGORY_OPENABLE);i.putExtra(Intent.EXTRA_TITLE,"Samsung-carrier-icons.zip");startActivityForResult(i,EXPORT);});
         Button refresh=new Button(this);refresh.setText("Actualiser le catalogue");add(root,refresh,4);refresh.setOnClickListener(v->loadCatalog(true));
-        add(root,text("Catalogue 3.9.1 : profils CSC issus des firmwares S23 extraits. Singtel, StarHub et M1 : aucun style distinct établi ; KDDI et SoftBank : CSC non extraits. Les profils vérifiés utilisent les ressources natives locales, sans substitution générique. Activez le module pour SystemUI dans LSPosed. Après application, redémarrez normalement l’appareil pour charger le style.",14),16);
+        add(root,text("Catalogue 4.0 : pack Free Mobile non officiel, dessins originaux monochromes.  profils CSC issus des firmwares S23 extraits. Singtel, StarHub et M1 : aucun style distinct établi ; KDDI et SoftBank : CSC non extraits. Les profils vérifiés utilisent les ressources natives locales, sans substitution générique. Activez le module pour SystemUI dans LSPosed. Après application, redémarrez normalement l’appareil pour charger le style.",14),16);
         loadCatalog(false);
     }
     private static String canonical(String c){return RegionalProfiles.supported(c);}
@@ -119,7 +119,7 @@ public final class MainActivity extends Activity {
             body.addView(text(c.equals("original")?"Restaurer le style système":IconSelection.CUSTOM.equals(c)?"Choisir chaque icône indépendamment":countStyles(c)+" familles réseau disponibles"+(RegionalProfiles.canada(c)?" · style partagé Canada":RegionalProfiles.japan(c)?" · One Shaped":""),13));
             row.addView(body,new LinearLayout.LayoutParams(0,-2,1));
             if(!a.isEmpty()&&system!=null){ImageView image=new ImageView(this);image.setBackground(bg(0xff263342,9));image.setPadding(dp(8),dp(6),dp(8),dp(6));row.addView(image,new LinearLayout.LayoutParams(dp(64),dp(42)));preview(image,a.get(0));}
-            if(RegionalProfiles.documented(c)&&system!=null){ArrayList<String> plus=choices(c,true);if(!plus.isEmpty()){ImageView image=new ImageView(this);image.setBackground(bg(0xff263342,9));image.setPadding(dp(6),dp(6),dp(6),dp(6));row.addView(image,new LinearLayout.LayoutParams(dp(54),dp(42)));preview(image,plus.get(0));}}
+            if((RegionalProfiles.documented(c)||FreePack.CARRIER.equals(c))&&system!=null){ArrayList<String> plus=choices(c,true);if(!plus.isEmpty()){ImageView image=new ImageView(this);image.setBackground(bg(0xff263342,9));image.setPadding(dp(6),dp(6),dp(6),dp(6));row.addView(image,new LinearLayout.LayoutParams(dp(54),dp(42)));preview(image,plus.get(0));}}
             rows.put(c,row);radios.put(c,radio);
             row.setOnClickListener(v->{if(loading||c.equals(carrier))return;carrier=c;highlight();showDetails();});add(options,row,8);
         }
@@ -131,6 +131,7 @@ public final class MainActivity extends Activity {
         if(RegionalProfiles.singapore(carrier))forceAdvanced.setChecked(false);
         if("original".equals(carrier)){add(details,text("Icônes système d’origine. Le masquage des flèches reste indépendant.",15),4);apply.setEnabled(ready);return;}
         if(RegionalProfiles.documented(carrier))add(details,text(RegionalProfiles.description(carrier),14),6);
+        if(FreePack.CARRIER.equals(carrier))add(details,text("Édition fan non officielle : 5G CD (Capacité Décuplée), Internet mobile antenne-globe pour 4G/LTE et sigles sobres. Ni partenariat Free, ni changement du réseau réel. Le marquage CD est personnalisé.",14),6);
         add(details,text("Personnaliser chaque réseau",20),8);
         add(details,text("Touchez une ligne pour choisir une icône de n’importe quel opérateur et type de données (par exemple 5GE sur 4G). Affichage cosmétique : le réseau réel ne change pas.",14),4);
         int unavailable=0;
@@ -218,11 +219,11 @@ public final class MainActivity extends Activity {
             try{
                 Bitmap bitmap=previewCache.get(key);
                 if(bitmap==null){
-                    int id=IconCatalog.id(r,name);if(id==0)return;
-                    Drawable d=r.getDrawable(id,null).mutate();d.setTint(Color.WHITE);
+                    Drawable d=FreeGlyph.create(r,name);
+                    if(d==null){int id=IconCatalog.id(r,name);if(id==0)return;d=r.getDrawable(id,null).mutate();d.setTint(Color.WHITE);}
                     int w=d.getIntrinsicWidth(),h=d.getIntrinsicHeight();
                     if(w<=0||h<=0||w>512||h>512)return;
-                    bitmap=IconCatalog.render(d,w,h);previewCache.put(key,bitmap);
+                    bitmap=IconCatalog.render(d,w*3,h*3);previewCache.put(key,bitmap);
                 }
                 final Bitmap result=bitmap;
                 runOnUiThread(()->{if(!isDestroyed()&&key.equals(image.getTag()))image.setImageBitmap(result);});

@@ -24,6 +24,10 @@ jobs:
           java -cp /tmp/regional-tests com.demo.boldneticons.RegionalProfilesTest
           javac -d /tmp/regional-tests app/src/main/java/com/demo/boldneticons/ResourceBounds.java tests/ResourceBoundsTest.java
           java -cp /tmp/regional-tests com.demo.boldneticons.ResourceBoundsTest
+      - name: Test Free fan pack mappings
+        run: |
+          javac -d /tmp/regional-tests app/src/main/java/com/demo/boldneticons/FreePack.java tests/FreePackTest.java
+          java -cp /tmp/regional-tests com.demo.boldneticons.FreePackTest
       - name: Prepare adaptive launcher icon
         run: |
           sudo apt-get update -qq
@@ -36,9 +40,9 @@ jobs:
           SIGNER="$(find "${ANDROID_HOME:-$ANDROID_SDK_ROOT}/build-tools" -type f -name apksigner | sort -V | tail -n 1)"
           test -n "$SIGNER"
           "$SIGNER" verify --verbose app/build/outputs/apk/debug/app-debug.apk
-          cp app/build/outputs/apk/debug/app-debug.apk SexyDataIcons-3.9.1.apk
+          cp app/build/outputs/apk/debug/app-debug.apk SexyDataIcons-4.0.apk
       - uses: actions/upload-artifact@v4
         with:
           name: SexyDataIcons-apk
-          path: SexyDataIcons-3.9.1.apk
+          path: SexyDataIcons-4.0.apk
           if-no-files-found: error

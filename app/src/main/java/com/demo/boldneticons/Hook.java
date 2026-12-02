@@ -114,7 +114,7 @@ public final class Hook implements IXposedHookInitPackageResources, IXposedHookL
                     }
                     if("original".equals(carrier))continue;
                     if(IconCatalog.signalKey(src)!=null){
-                        if(RegionalProfiles.documented(carrier)||IconSelection.CUSTOM.equals(carrier))continue;
+                        if(RegionalProfiles.documented(carrier)||IconSelection.CUSTOM.equals(carrier)||FreePack.CARRIER.equals(carrier))continue;
                         String match=IconCatalog.signalTarget(sources,src,carrier);
                         int to=IconCatalog.id(r,match);
                         if(to==0||from==to)continue;
@@ -132,9 +132,11 @@ public final class Hook implements IXposedHookInitPackageResources, IXposedHookL
                     String dst=config.getString("style_"+targetGroup,"");
                     if(migrated&&!allowed.contains(dst)&&!allowed.isEmpty())dst=allowed.get(0);
                     if(!allowed.contains(dst))continue;
-                    int to=IconCatalog.id(r,dst);
-                    if(to==0)continue;
-                    Drawable original=r.getDrawable(from,null), target=r.getDrawable(to,null);
+                    boolean fan=FreePack.CARRIER.equals(sourceByGroup.get(targetGroup));
+                    Drawable target;
+                    if(fan){target=FreeGlyph.create(r,dst);if(target==null)continue;}
+                    else{int to=IconCatalog.id(r,dst);if(to==0)continue;target=r.getDrawable(to,null);}
+                    Drawable original=r.getDrawable(from,null);
                     int w=original.getIntrinsicWidth(), h=original.getIntrinsicHeight();
                     if (w<=0 || h<=0 || w>512 || h>512) continue;
                     int tw=target.getIntrinsicWidth(), th=target.getIntrinsicHeight();
@@ -142,7 +144,7 @@ public final class Hook implements IXposedHookInitPackageResources, IXposedHookL
                     final int ss=3;
                     Bitmap nativeImage=IconCatalog.render(target,tw*ss,th*ss);
                     boolean enlarge=!reserve&&!group.equals("roaming");
-                    int desiredHeight=Math.round(12*r.getDisplayMetrics().density*ss);
+                    int desiredHeight=Math.round((fan&&("5g_cd".equals(FreePack.key(dst))||FreePack.key(dst).startsWith("internet"))?15:12)*r.getDisplayMetrics().density*ss);
                     // Verified regional glyphs retain native geometry and transparent padding.
                     Bitmap fitted=RegionalProfiles.documented(sourceByGroup.get(targetGroup))?nativeImage:fit(nativeImage,w*ss,h*ss,reserve&&!group.equals("roaming"),enlarge,desiredHeight);
                     if(enlarge)wideIcons.add(fitted);

@@ -1,0 +1,34 @@
+package com.demo.boldneticons;
+
+import java.util.ArrayList;
+
+/** Original fan-made artwork; never presented as official Free Mobile resources. */
+final class FreePack {
+    static final String CARRIER="free_fan";
+    private static final String PREFIX="sexy_free_";
+    private static final String[] KEYS={"5g_cd","5g","internet","internet_plus","h_plus","h","3g","1x","2g","e","g"};
+    private static final String[] LABELS={"5G CD","5G","Internet mobile (4G/LTE)","Internet mobile + (4G+/LTE+)","H+","H","3G","1X","2G","E","G"};
+    static boolean owns(String name){
+        if(name==null)return false;
+        for(String k:KEYS)if((PREFIX+k).equals(name))return true;
+        return false;
+    }
+    static String label(String name){
+        for(int i=0;i<KEYS.length;i++)if((PREFIX+KEYS[i]).equals(name))return LABELS[i];
+        return name;
+    }
+    static String key(String name){return owns(name)?name.substring(PREFIX.length()):"";}
+    static ArrayList<String> choices(String group){
+        ArrayList<String> out=new ArrayList<>();String key;
+        switch(group){
+            case "5g":key="5g";break;
+            case "5g_adv":key="5g_cd";break;
+            case "lte":case "4g":key="internet";break;
+            case "lte_plus":case "4g_plus":key="internet_plus";break;
+            case "hplus":key="h_plus";break;
+            case "h":case "3g":case "1x":case "2g":case "e":case "g":key=group;break;
+            default:return out;
+        }
+        out.add(PREFIX+key);return out;
+    }
+}

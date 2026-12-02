@@ -40,5 +40,5 @@ final class IconSelection {
         for(String word:query.trim().toLowerCase(Locale.ROOT).split("\\s+"))if(!hay.contains(word))return false;
         return true;
     }
-    String shortName(){return name.replace("stat_sys_data_connected_","").replace("stat_sys_data_fully_connected_","");}
+    String shortName(){if(FreePack.owns(name))return FreePack.label(name);return name.replace("stat_sys_data_connected_","").replace("stat_sys_data_fully_connected_","");}
 }
