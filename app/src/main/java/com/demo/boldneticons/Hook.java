@@ -26,6 +26,7 @@ public final class Hook implements IXposedHookInitPackageResources, IXposedHookL
     private static XResources systemResources;
     private static Context context;
     private static boolean applied;
+    private static boolean hideArrows;
     @Override public void handleInitPackageResources(XC_InitPackageResources.InitPackageResourcesParam p) {
         if (!IconCatalog.SYSTEMUI.equals(p.packageName)) return;
         synchronized (Hook.class) { systemResources = p.res; applyIfReady(); }
@@ -52,34 +53,50 @@ public final class Hook implements IXposedHookInitPackageResources, IXposedHookL
             Bundle config = context.getContentResolver().call(ConfigProvider.URI,"readStyle",null,null);
             if (config == null) { XposedBridge.log(TAG+"No configuration; stock icons retained"); return; }
             String carrier = config.getString("carrier","original");
-            if ("original".equals(carrier)) return;
-            String normal = config.getString("normal","");
-            String enhanced = config.getString("enhanced","");
-            boolean reserve = config.getBoolean("reserve",true);
+            hideArrows=config.getBoolean("hideArrows",false);
+            boolean forceAdvanced=config.getBoolean("forceAdvanced",false);
+            boolean reserve=!hideArrows&&config.getBoolean("reserve",true);
+            if("original".equals(carrier)&&!hideArrows)return;
+            if(hideArrows) installActivityViewHook();
             XResources r = systemResources;
             LinkedHashSet<String> sources = new LinkedHashSet<>();
-            for (String n : config.getString("sources","").split(",")) if (IconCatalog.connected5g(n)) sources.add(n);
+            for (String n : config.getString("sources","").split(",")) if (IconCatalog.network(n)) sources.add(n);
             for (String n : new String[]{"stat_sys_data_connected_5g","stat_sys_data_connected_5g_plus",
                     "stat_sys_data_connected_5g_plus_enlarged","ic_5g_mobiledata","ic_5g_plus_mobiledata"})
                 sources.add(n);
+            if(hideArrows)for(String n:new String[]{"stat_sys_data_activity_in","stat_sys_data_activity_out","stat_sys_data_activity_inout","stat_sys_data_in","stat_sys_data_out","stat_sys_data_inout","ic_mobile_activity_in","ic_mobile_activity_out","ic_mobile_activity_inout"})sources.add(n);
             ArrayList<Integer> ids = new ArrayList<>();
             ArrayList<Bitmap> images = new ArrayList<>();
             // Snapshot all native drawables before installing any replacement; avoid forwarding loops.
             for (String src : sources) {
                 try {
-                    boolean high = IconCatalog.enhanced(src);
-                    String dst = high ? enhanced : normal;
-                    if (!IconCatalog.connected5g(dst) || !carrier.equals(IconCatalog.carrier(dst))
-                            || high != IconCatalog.enhanced(dst)) continue;
-                    int from=IconCatalog.id(r,src), to=IconCatalog.id(r,dst);
-                    if (from==0 || to==0 || from==to || ids.contains(from)) continue;
+                    int from=IconCatalog.id(r,src);
+                    if(from==0||ids.contains(from))continue;
+                    if(hideArrows&&IconCatalog.activity(src)){
+                        Drawable d=r.getDrawable(from,null);
+                        int w=d.getIntrinsicWidth(),h=d.getIntrinsicHeight();
+                        if(w>0&&h>0&&w<=512&&h<=512){
+                            Bitmap transparent=Bitmap.createBitmap(w,h,Bitmap.Config.ARGB_8888);
+                            transparent.setDensity(r.getDisplayMetrics().densityDpi);
+                            ids.add(from);images.add(transparent);
+                            XposedBridge.log(TAG+"Hidden activity drawable "+src);
+                        }
+                        continue;
+                    }
+                    if("original".equals(carrier)||!IconCatalog.usable(src))continue;
+                    String group=IconCatalog.group(src);
+                    String targetGroup=forceAdvanced&&group.equals("5g")?"5g_adv":group;
+                    String dst=config.getString("style_"+targetGroup,"");
+                    if(!IconCatalog.usable(dst)||!carrier.equals(IconCatalog.carrier(dst))||!targetGroup.equals(IconCatalog.group(dst)))continue;
+                    int to=IconCatalog.id(r,dst);
+                    if(to==0||from==to)continue;
                     Drawable original=r.getDrawable(from,null), target=r.getDrawable(to,null);
                     int w=original.getIntrinsicWidth(), h=original.getIntrinsicHeight();
                     if (w<=0 || h<=0 || w>512 || h>512) continue;
                     int tw=target.getIntrinsicWidth(), th=target.getIntrinsicHeight();
                     if (tw<=0 || th<=0 || tw>512 || th>512) continue;
                     Bitmap nativeImage=IconCatalog.render(target,tw,th);
-                    Bitmap fitted=fit(nativeImage,w,h,reserve);
+                    Bitmap fitted=fit(nativeImage,w,h,reserve&&!group.equals("roaming"));
                     fitted.setDensity(r.getDisplayMetrics().densityDpi);
                     ids.add(from); images.add(fitted);
                     XposedBridge.log(TAG+src+" -> "+dst+" ("+w+"x"+h+")");
@@ -95,6 +112,28 @@ public final class Hook implements IXposedHookInitPackageResources, IXposedHookL
             }
             XposedBridge.log(TAG+"Applied "+ids.size()+" drawable replacements");
         } catch(Throwable t) {XposedBridge.log(TAG+"Stock fallback: "+t);}
+    }
+    private static boolean isActivityView(android.view.View v){
+        if(!(v instanceof android.widget.ImageView))return false;
+        try{
+            String n=v.getResources().getResourceEntryName(v.getId());
+            return n.matches("mobile_(?:data_)?(?:activity(?:_in|_out|_inout)?|in|out|inout|traffic|type_activity)")||n.matches("mobile_(?:activity|data_activity)_(?:in|out|inout)");
+        }catch(Throwable ignored){return false;}
+    }
+    private static void installActivityViewHook(){
+        try{
+            XposedHelpers.findAndHookMethod(android.view.View.class,"setVisibility",int.class,new XC_MethodHook(){
+                @Override protected void beforeHookedMethod(MethodHookParam p){
+                    if(hideArrows&&isActivityView((android.view.View)p.thisObject))p.args[0]=android.view.View.GONE;
+                }
+            });
+            XposedHelpers.findAndHookMethod(android.widget.ImageView.class,"onAttachedToWindow",new XC_MethodHook(){
+                @Override protected void afterHookedMethod(MethodHookParam p){
+                    android.view.View v=(android.view.View)p.thisObject;
+                    if(hideArrows&&isActivityView(v))v.setVisibility(android.view.View.GONE);
+                }
+            });
+        }catch(Throwable t){XposedBridge.log(TAG+"Activity view hook unavailable: "+t);}
     }
     // Fit only visible pixels. Keep the lower portion free for Samsung's separate traffic arrows.
     static Bitmap fit(Bitmap input,int w,int h,boolean reserve) {

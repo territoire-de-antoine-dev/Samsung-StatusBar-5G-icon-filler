@@ -28,6 +28,9 @@ public final class ConfigProvider extends ContentProvider {
         b.putString("enhanced",p.getString("enhanced",""));
         b.putString("sources",p.getString("sources",""));
         b.putBoolean("reserve",p.getBoolean("reserve",true));
+        b.putBoolean("hideArrows",p.getBoolean("hideArrows",false));
+        b.putBoolean("forceAdvanced",p.getBoolean("forceAdvanced",false));
+        for(String group:IconCatalog.GROUPS) b.putString("style_"+group,p.getString("style_"+group,group.equals("5g")?p.getString("normal",""):group.equals("5g_adv")?p.getString("enhanced",""):""));
         return b;
     }
     @Override public Cursor query(Uri u,String[] p,String s,String[] a,String o) {return null;}

@@ -28,22 +28,48 @@ final class IconCatalog {
         if (n.contains("tmobile") || n.contains("t_mobile") || n.matches(".*(?:^|_)(?:tmo|tmb)(?:_|$).*")) return "tmo";
         return "original";
     }
-    static boolean network(String n) {
-        n = n.toLowerCase(Locale.ROOT);
-        return (n.startsWith("stat_sys_data") || n.startsWith("ic_5g") || n.startsWith("ic_4g") || n.startsWith("ic_lte"))
-            && (n.contains("5g") || n.contains("4g") || n.contains("lte"));
-    }
-    static boolean connected5g(String n) {
-        n = n.toLowerCase(Locale.ROOT);
-        return network(n) && n.contains("5g") && !n.contains("5ge") && !n.contains("5g_e")
-            && !n.contains("disabled") && !n.contains("disconnected") && !n.contains("cross")
-            && !n.contains("available") && !n.contains("activity") && !n.contains("arrow")
-            && (n.contains("connected") || n.startsWith("ic_5g"));
+    static final String[] GROUPS={"5g","5g_adv","lte","lte_plus","4g","4g_plus","hplus","h","3g","2g","1x","e","g","roaming"};
+    static final String[] GROUP_LABELS={"5G","5G avancée (UW / UC / +)","LTE","LTE+","4G","4G+","H+","H","3G","2G","1x / 1xRTT","E (EDGE)","G (GPRS)","Itinérance"};
+    static boolean token(String n,String regex) {
+        return java.util.regex.Pattern.compile("(?:^|_)(?:"+regex+")(?:_|$)").matcher(n).find();
     }
     static boolean enhanced(String n) {
-        return n.contains("plus") || n.contains("uw") || n.contains("uc") || n.contains("5g+")
-            || n.contains("mmwave");
+        return token(n,"plus|uw|uwb|uc|ultra|mmwave|advanced") || n.contains("5guw") || n.contains("5guc") || n.contains("5gplus");
     }
+    static String group(String name) {
+        String n=name.toLowerCase(Locale.ROOT);
+        if(n.contains("wifi")||n.contains("wlan")||n.contains("satellite")||n.contains("sos")||n.contains("emergency")||n.contains("airplane")) return "";
+        if (!(n.startsWith("stat_sys_data") || n.startsWith("stat_sys_roam") || n.startsWith("stat_sys_mobile") || n.startsWith("stat_sys_signal_roam") || (n.startsWith("ic_")&&(n.contains("mobiledata")||n.contains("mobile_data")||n.contains("roaming")||n.contains("data_type"))))) return "";
+        if(n.contains("activity")||n.contains("traffic")||n.contains("arrow")) return "";
+        if(token(n,"roaming|roam") && !token(n,"5g|4g|lte|3g|2g|h|hplus|e|g|1x")) return "roaming";
+        if(token(n,"5ge|5g_e|5g_evolution")) return "lte";
+        if(token(n,"5g|5guw|5guwb|5guc|5gplus|5gmmwave|5gadvanced")) return enhanced(n)?"5g_adv":"5g";
+        if(token(n,"lte|lteplus|lteca|lte_a")) return token(n,"plus|ca|advanced|lteplus|lteca|lte_a")?"lte_plus":"lte";
+        if(token(n,"4g|4gplus|4gca")) return token(n,"plus|ca|4gplus|4gca")?"4g_plus":"4g";
+        if(token(n,"hplus|hspa_plus|hspap|h_plus")) return "hplus";
+        if(token(n,"h|hspa|hsdpa|hsupa")) return "h";
+        if(token(n,"3g|umts|evdo|ehrpd")) return "3g";
+        if(token(n,"2g|gsm")) return "2g";
+        if(token(n,"1x|1xrtt|1xg|1gx|cdma1x")) return "1x";
+        if(token(n,"e|edge")) return "e";
+        if(token(n,"g|gprs")) return "g";
+        return "";
+    }
+    static boolean activity(String n) {
+        n=n.toLowerCase(Locale.ROOT);
+        if(n.contains("wifi")||n.contains("wlan")||n.contains("ethernet")||n.contains("satellite")||n.contains("sos")||n.contains("roam")) return false;
+        return (n.startsWith("stat_sys_data")||n.startsWith("stat_sys_mobile")||n.startsWith("ic_mobile")||n.startsWith("ic_data")||n.startsWith("ic_cell"))
+            && token(n,"activity|traffic|arrow|arrows|in|out|inout|in_out|out_in|updown") && group(n).isEmpty()
+            && !token(n,"disabled|disconnected|cross|blocked|off|no|none");
+    }
+    static boolean network(String n){return !group(n).isEmpty()||activity(n);}
+    static boolean usable(String n){
+        String g=group(n);
+        if(g.isEmpty()||token(n,"disabled|disconnected|cross|available|blocked|off|no|none|activity|traffic|arrow|arrows|in|out|inout"))return false;
+        if(!g.equals("roaming")&&token(n,"roam|roaming"))return false;
+        return g.equals("roaming")||n.startsWith("stat_sys_data_connected_")||n.startsWith("stat_sys_data_type_")||n.startsWith("ic_")||n.startsWith("stat_sys_mobile_type_");
+    }
+    static boolean connected5g(String n){return usable(n)&&(group(n).equals("5g")||group(n).equals("5g_adv"));}
     static ArrayList<String> discover(Resources r) {
         TreeSet<String> names = new TreeSet<>();
         TreeSet<Integer> types = new TreeSet<>();
@@ -63,23 +89,20 @@ final class IconCatalog {
         // Explicit aliases are a fallback for firmware with different resource tables.
         for (String suffix : Arrays.asList("", "_att", "_vzw", "_tmo", "_tmb", "_tmobile", "_verizon")) {
             for (String base : Arrays.asList("5g", "5g_plus", "5g_uw", "5g_uwb", "5g_uc",
-                    "5g_plus_enlarged", "4g", "lte")) {
+                    "5g_plus_enlarged", "4g", "4g_plus", "lte", "lte_plus", "h", "hplus", "h_plus", "3g", "2g", "1x", "1xrtt", "1gx", "e", "g", "roaming")) {
                 String n = "stat_sys_data_connected_" + base + suffix;
                 if (id(r,n) != 0) names.add(n);
             }
         }
         return new ArrayList<>(names);
     }
-    static ArrayList<String> choices(ArrayList<String> names, String carrier, boolean enhanced) {
-        ArrayList<String> out = new ArrayList<>();
-        for (String n : names) if (carrier(n).equals(carrier) && connected5g(n)
-                && enhanced(n) == enhanced) out.add(n);
-        out.sort((a,b) -> {
-            int x = score(a), y = score(b);
-            return x == y ? a.compareTo(b) : Integer.compare(x,y);
-        });
+    static ArrayList<String> choices(ArrayList<String> names,String carrier,String group){
+        ArrayList<String> out=new ArrayList<>();
+        for(String n:names)if(carrier(n).equals(carrier)&&usable(n)&&group(n).equals(group))out.add(n);
+        out.sort((a,b)->{int x=score(a),y=score(b);return x==y?a.compareTo(b):Integer.compare(x,y);});
         return out;
     }
+    static ArrayList<String> choices(ArrayList<String> names,String carrier,boolean high){return choices(names,carrier,high?"5g_adv":"5g");}
     static int score(String n) {
         return (n.contains("enlarged") ? 10 : 0) + (n.contains("fully") ? 3 : 0)
             + (n.startsWith("stat_sys_data_connected_") ? 0 : 5);
