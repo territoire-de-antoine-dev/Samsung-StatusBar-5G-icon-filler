@@ -68,9 +68,15 @@ public final class Hook implements IXposedHookInitPackageResources, IXposedHookL
                     "stat_sys_data_connected_5g_plus_enlarged","ic_5g_mobiledata","ic_5g_plus_mobiledata"})
                 sources.add(n);
             if(hideArrows)for(String n:new String[]{"stat_sys_data_activity_in","stat_sys_data_activity_out","stat_sys_data_activity_inout","stat_sys_data_in","stat_sys_data_out","stat_sys_data_inout","ic_mobile_activity_in","ic_mobile_activity_out","ic_mobile_activity_inout"})sources.add(n);
-            // Include carrier strength variants even with a configuration saved by 3.1.
-            sources.addAll(IconCatalog.discover(r));
+            try{
+                CatalogStore store=new CatalogStore(context);
+                ArrayList<String> validated=CatalogStore.validate(r,config.getString("sources",""));
+                if(store.key.equals(config.getString("catalogKey",""))&&!validated.isEmpty())sources.addAll(validated);
+                else sources.addAll(store.discover(r));
+            }catch(Exception e){sources.addAll(IconCatalog.discover(r));}
             ArrayList<String> catalog=new ArrayList<>(sources);
+            java.util.Map<String,ArrayList<String>> allowedByGroup=new java.util.HashMap<>();
+            if(!"original".equals(carrier))for(String group:IconCatalog.GROUPS)allowedByGroup.put(group,IconCatalog.choices(catalog,carrier,group));
             boolean migrated=config.getInt("schema",0)<4;
             ArrayList<Integer> ids = new ArrayList<>();
             ArrayList<Bitmap> images = new ArrayList<>();
@@ -116,7 +122,7 @@ public final class Hook implements IXposedHookInitPackageResources, IXposedHookL
                     if(!IconCatalog.usable(src))continue;
                     String group=IconCatalog.group(src);
                     String targetGroup=forceAdvanced&&!RegionalProfiles.singapore(carrier)&&group.equals("5g")?"5g_adv":group;
-                    ArrayList<String> allowed=IconCatalog.choices(catalog,carrier,targetGroup);
+                    ArrayList<String> allowed=allowedByGroup.get(targetGroup);if(allowed==null)continue;
                     String dst=config.getString("style_"+targetGroup,"");
                     if(migrated&&!allowed.contains(dst)&&!allowed.isEmpty())dst=allowed.get(0);
                     if(!allowed.contains(dst))continue;

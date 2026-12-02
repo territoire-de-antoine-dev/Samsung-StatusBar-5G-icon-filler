@@ -28,6 +28,7 @@ public final class ConfigProvider extends ContentProvider {
         b.putString("normal",p.getString("normal",""));
         b.putString("enhanced",p.getString("enhanced",""));
         b.putString("sources",p.getString("sources",""));
+        b.putString("catalogKey",p.getString("catalogKey",""));
         b.putBoolean("reserve",p.getBoolean("reserve",true));
         b.putBoolean("hideArrows",p.getBoolean("hideArrows",false));
         b.putBoolean("forceAdvanced",p.getBoolean("forceAdvanced",false));

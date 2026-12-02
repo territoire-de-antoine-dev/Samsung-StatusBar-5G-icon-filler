@@ -22,6 +22,8 @@ jobs:
           mkdir -p /tmp/regional-tests
           javac -d /tmp/regional-tests app/src/main/java/com/demo/boldneticons/RegionalProfiles.java tests/RegionalProfilesTest.java
           java -cp /tmp/regional-tests com.demo.boldneticons.RegionalProfilesTest
+          javac -d /tmp/regional-tests app/src/main/java/com/demo/boldneticons/ResourceBounds.java tests/ResourceBoundsTest.java
+          java -cp /tmp/regional-tests com.demo.boldneticons.ResourceBoundsTest
       - name: Build signed debug APK
         run: gradle :app:assembleDebug --no-daemon --stacktrace
       - name: Verify APK signature
@@ -29,9 +31,9 @@ jobs:
           SIGNER="$(find "${ANDROID_HOME:-$ANDROID_SDK_ROOT}/build-tools" -type f -name apksigner | sort -V | tail -n 1)"
           test -n "$SIGNER"
           "$SIGNER" verify --verbose app/build/outputs/apk/debug/app-debug.apk
-          cp app/build/outputs/apk/debug/app-debug.apk NetworkIconStyles-3.6.apk
+          cp app/build/outputs/apk/debug/app-debug.apk NetworkIconStyles-3.7.apk
       - uses: actions/upload-artifact@v4
         with:
           name: NetworkIconStyles-apk
-          path: NetworkIconStyles-3.6.apk
+          path: NetworkIconStyles-3.7.apk
           if-no-files-found: error

@@ -92,7 +92,9 @@ final class IconCatalog {
     static int id(Resources r, String name) {
         return name == null || name.isEmpty() ? 0 : r.getIdentifier(name, "drawable", SYSTEMUI);
     }
-    static String carrier(String n) {
+    private static final java.util.concurrent.ConcurrentHashMap<String,String> CACHE_Carrier=new java.util.concurrent.ConcurrentHashMap<>();
+    static String carrier(String n){return CACHE_Carrier.computeIfAbsent(n,IconCatalog::classifyCarrier);}
+    private static String classifyCarrier(String n) {
         n = n.toLowerCase(Locale.ROOT);
         if (n.matches(".*(?:^|_)(?:att|at_t)(?:_|$).*") || n.contains("att5g")) return "att";
         if (n.contains("verizon") || n.matches(".*(?:^|_)(?:vzw|vzn)(?:_|$).*")) return "vzw";
@@ -107,13 +109,16 @@ final class IconCatalog {
     }
     static final String[] GROUPS={"5g","5g_adv","5g_available","lte","lte_plus","4g","4g_plus","hplus","h","3g","2g","1x","e","g","roaming"};
     static final String[] GROUP_LABELS={"5G","5G avancée (UW / UC / + / A)","5G disponible (contour natif)","LTE","LTE+","4G","4G+","H+","H","3G","2G","1x / 1xRTT","E (EDGE)","G (GPRS)","Itinérance"};
+    private static final java.util.concurrent.ConcurrentHashMap<String,java.util.regex.Pattern> TOKENS=new java.util.concurrent.ConcurrentHashMap<>();
     static boolean token(String n,String regex) {
-        return java.util.regex.Pattern.compile("(?:^|_)(?:"+regex+")(?:_|$)").matcher(n).find();
+        return TOKENS.computeIfAbsent(regex,k->java.util.regex.Pattern.compile("(?:^|_)(?:"+k+")(?:_|$)")).matcher(n).find();
     }
     static boolean enhanced(String n) {
         return token(n,"plus|uw|uwb|uc|ultra|mmwave|advanced") || n.contains("5guw") || n.contains("5guc") || n.contains("5gplus");
     }
-    static String group(String name) {
+    private static final java.util.concurrent.ConcurrentHashMap<String,String> CACHE_Group=new java.util.concurrent.ConcurrentHashMap<>();
+    static String group(String name){return CACHE_Group.computeIfAbsent(name,IconCatalog::classifyGroup);}
+    private static String classifyGroup(String name) {
         String n=name.toLowerCase(Locale.ROOT);
         if(n.contains("wifi")||n.contains("wlan")||n.contains("satellite")||n.contains("sos")||n.contains("emergency")||n.contains("airplane")) return "";
         if (!(n.startsWith("stat_sys_data") || n.startsWith("stat_sys_roam") || n.startsWith("stat_sys_mobile") || n.startsWith("stat_sys_signal_roam") || (n.startsWith("ic_")&&(n.contains("mobiledata")||n.contains("mobile_data")||n.contains("roaming")||n.contains("data_type"))))) return "";
@@ -143,7 +148,10 @@ final class IconCatalog {
             && token(n,"activity|traffic|arrow|arrows|in|out|inout|in_out|out_in|updown") && group(n).isEmpty()
             && !token(n,"disabled|disconnected|cross|blocked|off|no|none");
     }
-    static boolean network(String n){return !group(n).isEmpty()||activity(n)||signalKey(n)!=null||n.matches("stat_sys_signal_(?:5level|w16_chn)_[0-5]");}
+    static boolean network(String n){
+        if(!(n.startsWith("stat_sys_data")||n.startsWith("stat_sys_roam")||n.startsWith("stat_sys_mobile")||n.startsWith("stat_sys_signal")||n.startsWith("ic_")))return false;
+        return !group(n).isEmpty()||activity(n)||signalKey(n)!=null||n.matches("stat_sys_signal_(?:5level|w16_chn)_[0-5]");
+    }
     // Only explicit numbered cellular strength assets, never emergency or no-service indicators.
     static String signalKey(String name){
         String n=name.toLowerCase(Locale.ROOT).replaceAll("_(?:att|at_t|vzw|vzn|verizon|tmo|tmb|tmobile|t_mobile|kt|ktt|ktc|chn|dcm|kdi|sbm|skc|luc|tgy|bri|sin|sth|m1|rwc|bmc|tls|uscc|ltn|mm1)(?=_|$)","");
@@ -159,14 +167,17 @@ final class IconCatalog {
         }
         return levels.size()>=3&&levels.equals(targets)?result:null;
     }
-    static boolean usable(String n){
+    private static final java.util.concurrent.ConcurrentHashMap<String,Boolean> CACHE_Usable=new java.util.concurrent.ConcurrentHashMap<>();
+    static boolean usable(String n){return CACHE_Usable.computeIfAbsent(n,IconCatalog::classifyUsable);}
+    private static boolean classifyUsable(String n) {
         String g=group(n);
         if(g.isEmpty()||(!g.equals("5g_available")&&token(n,"available"))||token(n,"disabled|disconnected|cross|blocked|off|no|none|activity|traffic|arrow|arrows|in|out|inout"))return false;
         if(!g.equals("roaming")&&token(n,"roam|roaming"))return false;
         return g.equals("roaming")||n.startsWith("stat_sys_data_connected_")||n.startsWith("stat_sys_data_fully_connected_")||n.startsWith("stat_sys_data_type_")||n.startsWith("ic_")||n.startsWith("stat_sys_mobile_type_");
     }
     static boolean connected5g(String n){return usable(n)&&(group(n).equals("5g")||group(n).equals("5g_adv"));}
-    static ArrayList<String> discover(Resources r) {
+    static ArrayList<String> discover(Resources r){return discover(r,java.util.Collections.emptyMap());}
+    static ArrayList<String> discover(Resources r,java.util.Map<Integer,Integer> limits){
         TreeSet<String> names = new TreeSet<>();
         TreeSet<Integer> types = new TreeSet<>();
         for (String anchor : ANCHORS) {
@@ -175,7 +186,7 @@ final class IconCatalog {
         }
         for (int type : types) {
             // Resource entry IDs are usually dense. Scan the full type, including sparse entries.
-            for (int entry = 0; entry <= 0xffff; entry++) {
+            for (int entry = 0, limit=limits.getOrDefault(type,65536); entry < limit; entry++) {
                 try {
                     String n = r.getResourceEntryName(type | entry);
                     if (network(n)) names.add(n);
@@ -217,6 +228,13 @@ final class IconCatalog {
         return out;
     }
     static ArrayList<String> choices(ArrayList<String> names,String carrier,boolean high){return choices(names,carrier,high?"5g_adv":"5g");}
+    static final class ChoiceIndex {
+        private final java.util.Map<String,ArrayList<String>> entries=new java.util.HashMap<>();
+        private final java.util.Map<String,Integer> counts=new java.util.HashMap<>();
+        ChoiceIndex(ArrayList<String> names){for(String carrier:CARRIERS){int count=0;for(String group:GROUPS){ArrayList<String> a=choices(names,carrier,group);entries.put(carrier+":"+group,a);if(!a.isEmpty())count++;}counts.put(carrier,count);}}
+        ArrayList<String> get(String carrier,String group){ArrayList<String> a=entries.get(carrier+":"+group);return a==null?new ArrayList<>():new ArrayList<>(a);}
+        int count(String carrier){return counts.getOrDefault(carrier,0);}
+    }
     static int score(String n) {
         return (n.contains("enlarged") ? 10 : 0) + (n.contains("fully") ? 3 : 0)
             + (n.startsWith("stat_sys_data_connected_") ? 0 : 5);
