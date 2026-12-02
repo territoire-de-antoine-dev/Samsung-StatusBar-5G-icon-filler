@@ -1,0 +1,22 @@
+plugins {
+    id 'com.android.application'
+}
+android {
+    namespace 'com.demo.boldneticons'
+    compileSdk 34
+    defaultConfig {
+        applicationId 'com.demo.boldneticons'
+        minSdk 26
+        targetSdk 34
+        versionCode 1
+        versionName '1.0'
+    }
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_1_8
+        targetCompatibility JavaVersion.VERSION_1_8
+    }
+    lint { abortOnError false }
+}
+dependencies {
+    compileOnly 'de.robv.android.xposed:api:82'
+}
