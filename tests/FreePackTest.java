@@ -24,6 +24,6 @@ public final class FreePackTest {
     if(!"sexy_free_4ge".equals(FreePack.migrate("sexy_free_internet"))||!"sexy_free_4ge_plus".equals(FreePack.migrate("sexy_free_internet_plus")))throw new AssertionError("Migration failed");
     if(FreePack.owns("sexy_free_5g_cd")||!"sexy_free_5g_speed".equals(FreePack.migrate("sexy_free_5g_cd")))throw new AssertionError("5G CD migration failed");
     if(!"sexy_free_5g_speed".equals(FreePack.migrate("sexy_free_5g_speed"))||!FreePack.label("sexy_free_5g_speed").startsWith("5G+"))throw new AssertionError("New glyph unavailable");
-    System.out.println("Free fan pack 4.4 mapping and migration tests passed");
+    System.out.println("Free fan pack 4.5 mapping and migration tests passed");
   }
 }
