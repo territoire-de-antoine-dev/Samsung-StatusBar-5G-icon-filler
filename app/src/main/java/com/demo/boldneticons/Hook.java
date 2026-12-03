@@ -207,7 +207,7 @@ public final class Hook implements IXposedHookInitPackageResources, IXposedHookL
                 if(hideArrows&&!arrowViewIds.isEmpty())installActivityViewHook();
                 if(!wideIcons.isEmpty()&&!typeViewIds.isEmpty())installSizeHook();
             }
-            XposedBridge.log(TAG+"4.2 "+(ecoMode?"eco":"compat")+"; replacements="+ids.size()+"; unique rendered="+rendered.size()+"; cached fits="+fittedCache.size()+"; layouts="+layouts+"; skipped="+skipped+"; CHN signals="+nativeSignals.size());
+            XposedBridge.log(TAG+"4.3 "+(ecoMode?"eco":"compat")+"; replacements="+ids.size()+"; unique rendered="+rendered.size()+"; cached fits="+fittedCache.size()+"; layouts="+layouts+"; skipped="+skipped+"; CHN signals="+nativeSignals.size());
         } catch(Throwable t) {XposedBridge.log(TAG+"Stock fallback: "+t);}
     }
     // Only explicit cellular resource IDs; no ancestor traversal, regex or frame hooks.

@@ -36,7 +36,7 @@ final class IconSelection {
         return name!=null&&!name.isEmpty()&&knownSource(carrier)&&allowed(index,carrier,group).contains(name);
     }
     boolean matches(String query){
-        String hay=(label+" "+carrier+" "+name).toLowerCase(Locale.ROOT);
+        String hay=(label+" "+carrier+" "+name+" "+shortName()).toLowerCase(Locale.ROOT);
         for(String word:query.trim().toLowerCase(Locale.ROOT).split("\\s+"))if(!hay.contains(word))return false;
         return true;
     }

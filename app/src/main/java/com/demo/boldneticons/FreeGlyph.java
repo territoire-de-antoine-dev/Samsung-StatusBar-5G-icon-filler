@@ -6,7 +6,7 @@ import android.graphics.drawable.Drawable;
 import java.util.ArrayList;
 import java.util.Locale;
 
-/** Original fan pack 4.1: compact upright glyphs, shared cap height and natural widths.
+/** Original fan pack 4.3: compact upright glyphs, shared cap height and natural widths.
  * Each outline is measured at the same reference font size; there is no per-slot
  * horizontal stretching. Every primary character has a 10dp visible cap height.
  */
@@ -50,7 +50,9 @@ final class FreeGlyph extends Drawable {
         }
     }
     private final float density,width,contentScale;
-    private final Line main, sub;
+    private final Line main;
+    private final boolean speed;
+    private final Path speedPath;
     private final Paint paint=new Paint(Paint.ANTI_ALIAS_FLAG);
     private int alpha=255;
     private ColorFilter filter;
@@ -62,11 +64,40 @@ final class FreeGlyph extends Drawable {
         this.density=density;
         // Reserve a consistent lower strip for separate traffic arrows, if requested.
         this.contentScale=reserve?.72f:1f;
-        boolean cd="5g_cd".equals(key);
-        String label=cd?"5G":"4ge".equals(key)?"4Ge":"4ge_plus".equals(key)?"4Ge+":"h_plus".equals(key)?"H+":key.toUpperCase(Locale.ROOT);
-        main=new Line(label,CAP,GAP);
-        sub=cd?new Line("CD",4.4f,.42f):null;
-        width=(Math.max(main.width,sub==null?0:sub.width)+2*PAD)*contentScale;
+        speed="5g_speed".equals(key);
+        String label="4ge".equals(key)?"4Ge":"4ge_plus".equals(key)?"4Ge+":"h_plus".equals(key)?"H+":key.toUpperCase(Locale.ROOT);
+        main=speed?null:new Line(label,CAP,GAP);
+        speedPath=speed?createSpeedPath():null;
+        width=((speed?CAP*3.30f:main.width)+2*PAD)*contentScale;
+    }
+    // Hand-traced approximation of the approved 5G+ reference on a 330 x 100 grid.
+    // The main glyphs deliberately share the same 100-unit cap height.
+    private static Path createSpeedPath(){
+        Path p=new Path();
+        // Slight forward lean and rounded lower bowl of the reference numeral 5.
+        p.moveTo(18,3);p.lineTo(75,3);p.lineTo(72,21);p.lineTo(34,21);
+        p.lineTo(29,37);p.cubicTo(48,27,73,34,78,56);
+        p.cubicTo(84,84,65,100,38,100);p.cubicTo(15,100,0,85,0,66);
+        p.lineTo(23,66);p.cubicTo(23,74,29,79,38,79);
+        p.cubicTo(51,79,57,69,53,60);p.cubicTo(49,49,35,48,25,58);
+        p.lineTo(4,53);p.close();
+        // Geometric G, open at the upper right, with a flat horizontal bar.
+        p.moveTo(171,31);p.lineTo(147,31);
+        p.cubicTo(139,20,126,17,115,22);p.cubicTo(97,29,92,44,96,60);
+        p.cubicTo(100,77,115,82,129,76);p.cubicTo(138,72,144,65,147,60);
+        p.lineTo(118,60);p.lineTo(122,42);p.lineTo(171,42);
+        p.lineTo(171,54);p.cubicTo(171,81,151,100,123,100);
+        p.cubicTo(93,100,75,79,75,51);p.cubicTo(75,24,97,0,126,0);
+        p.cubicTo(147,0,165,12,171,31);p.close();
+        // Forward-leaning plus, centered on the capital letters.
+        p.moveTo(199,26);p.lineTo(214,26);p.lineTo(211,41);p.lineTo(226,41);
+        p.lineTo(223,56);p.lineTo(207,56);p.lineTo(203,72);p.lineTo(188,72);
+        p.lineTo(192,56);p.lineTo(178,56);p.lineTo(181,41);p.lineTo(196,41);p.close();
+        // Three rounded, staggered speed lines; the middle is the longest.
+        p.addRoundRect(225,6,301,24,9,9,Path.Direction.CW);
+        p.addRoundRect(234,40,330,58,9,9,Path.Direction.CW);
+        p.addRoundRect(215,74,304,92,9,9,Path.Direction.CW);
+        return p;
     }
     @Override public int getIntrinsicWidth(){return Math.max(1,Math.round(width*density));}
     @Override public int getIntrinsicHeight(){return Math.max(1,Math.round(HEIGHT*density));}
@@ -81,10 +112,11 @@ final class FreeGlyph extends Drawable {
         canvas.scale(scale*contentScale,scale*contentScale);
         paint.setColor(Color.WHITE);paint.setAlpha(alpha);paint.setColorFilter(filter);paint.setStyle(Paint.Style.FILL);
         float center=width/contentScale/2;
-        if(sub!=null){
-            // CD is one tightly spaced line centered under the junction of 5 and G.
-            main.draw(canvas,paint,center-main.width/2,.35f,CAP,GAP);
-            sub.draw(canvas,paint,center-sub.width/2,11.05f,4.4f,.42f);
+        if(speed){
+            // Static outline, monochrome and transparent; no animated effects.
+            canvas.translate(PAD,(HEIGHT-CAP)/2);
+            canvas.scale(CAP/100f,CAP/100f);
+            canvas.drawPath(speedPath,paint);
         }else{
             main.draw(canvas,paint,center-main.width/2,(HEIGHT-CAP)/2,CAP,GAP);
         }

@@ -3,7 +3,7 @@ import java.util.*;
 public final class FreePackTest {
   public static void main(String[] args){
     Map<String,String> expected=new LinkedHashMap<>();
-    expected.put("5g_adv","5g_cd");expected.put("5g","5g");
+    expected.put("5g_adv","5g_speed");expected.put("5g","5g");
     expected.put("lte","4ge");expected.put("4g","4ge");
     expected.put("lte_plus","4ge_plus");expected.put("4g_plus","4ge_plus");
     expected.put("hplus","h_plus");
@@ -20,7 +20,8 @@ public final class FreePackTest {
     if(FreePack.owns("stat_sys_data_connected_5g")||FreePack.owns("sexy_free_sos")||FreePack.owns(null))throw new AssertionError("Invalid resource accepted");
     if(FreePack.owns("sexy_free_internet")||FreePack.owns("sexy_free_internet_plus"))throw new AssertionError("Old artwork still exposed");
     if(!"sexy_free_4ge".equals(FreePack.migrate("sexy_free_internet"))||!"sexy_free_4ge_plus".equals(FreePack.migrate("sexy_free_internet_plus")))throw new AssertionError("Migration failed");
-    if(!"sexy_free_5g_cd".equals(FreePack.migrate("sexy_free_5g_cd")))throw new AssertionError("Existing choice changed");
-    System.out.println("Free fan pack 4.1 mapping and migration tests passed");
+    if(FreePack.owns("sexy_free_5g_cd")||!"sexy_free_5g_speed".equals(FreePack.migrate("sexy_free_5g_cd")))throw new AssertionError("5G CD migration failed");
+    if(!"sexy_free_5g_speed".equals(FreePack.migrate("sexy_free_5g_speed"))||!FreePack.label("sexy_free_5g_speed").startsWith("5G+"))throw new AssertionError("New glyph unavailable");
+    System.out.println("Free fan pack 4.3 mapping and migration tests passed");
   }
 }
