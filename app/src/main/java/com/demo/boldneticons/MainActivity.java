@@ -31,7 +31,12 @@ public final class MainActivity extends Activity {
     private boolean loading;
     private final Map<String,LinearLayout> rows=new LinkedHashMap<>();
     private final Map<String,RadioButton> radios=new LinkedHashMap<>();
-    private final java.util.concurrent.ExecutorService previews=java.util.concurrent.Executors.newSingleThreadExecutor();
+    private final java.util.concurrent.ThreadPoolExecutor previews=createPreviewExecutor();
+    private volatile boolean previewActive;
+    private static java.util.concurrent.ThreadPoolExecutor createPreviewExecutor(){
+        java.util.concurrent.ThreadPoolExecutor ex=new java.util.concurrent.ThreadPoolExecutor(1,1,5,java.util.concurrent.TimeUnit.SECONDS,new java.util.concurrent.LinkedBlockingQueue<>());
+        ex.allowCoreThreadTimeOut(true);return ex;
+    }
     private final android.util.LruCache<String,Bitmap> previewCache=new android.util.LruCache<String,Bitmap>(4*1024*1024){@Override protected int sizeOf(String key,Bitmap value){return value.getByteCount();}};
     private CheckBox reserve, hideArrows, forceAdvanced, autoRestart, ecoMode;
     private final Map<String,IconSelection> selections=new LinkedHashMap<>();
@@ -60,8 +65,8 @@ public final class MainActivity extends Activity {
         reserve=new CheckBox(this);reserve.setText("Réserver de l’espace pour les flèches de trafic");reserve.setChecked(prefs.getBoolean("reserve",true));add(root,reserve,12);
         hideArrows=new CheckBox(this);hideArrows.setText("Masquer les flèches de trafic mobile");hideArrows.setChecked(prefs.getBoolean("hideArrows",false));add(root,hideArrows,8);
         reserve.setEnabled(!hideArrows.isChecked());hideArrows.setOnCheckedChangeListener((v,checked)->reserve.setEnabled(!checked));
-        ecoMode=new CheckBox(this);ecoMode.setText("Mode ultra-éco (recommandé)");ecoMode.setChecked(prefs.getBoolean("ecoMode",true));add(root,ecoMode,8);
-        add(root,text("Aucun hook permanent de dessin, de visibilité ou de redimensionnement en mode ultra-éco. Certaines flèches ou largeurs peuvent dépendre de One UI. Décochez uniquement si un problème d’affichage persiste.",13),4);
+        ecoMode=new CheckBox(this);ecoMode.setText("Mode ultra-éco strict (recommandé)");ecoMode.setChecked(!prefs.getBoolean("compatibility46",false));add(root,ecoMode,8);
+        add(root,text("Mode strict : aucun hook global de dessin, de visibilité ou de redimensionnement ; bitmaps à la résolution de l’écran. La compatibilité dynamique est facultative et peut consommer davantage. Après une mise à jour du firmware, actualisez le catalogue puis appliquez le style.",13),4);
         forceAdvanced=new CheckBox(this);forceAdvanced.setText("Style 5G avancée sur toute connexion 5G (cosmétique)");forceAdvanced.setChecked(prefs.getBoolean("forceAdvanced",false));add(root,forceAdvanced,8);
         add(root,text("Affichage uniquement : aucune modification du modem ou de la bande de fréquence.",13),4);
         autoRestart=new CheckBox(this);autoRestart.setText("Redémarrer SystemUI après application (root)");autoRestart.setChecked(prefs.getBoolean("autoRestart",false));add(root,autoRestart,8);
@@ -71,7 +76,7 @@ public final class MainActivity extends Activity {
         export=new Button(this);export.setText("Exporter les icônes natives (ZIP)");export.setEnabled(false);add(root,export,4);
         export.setOnClickListener(v->{Intent i=new Intent(Intent.ACTION_CREATE_DOCUMENT);i.setType("application/zip");i.addCategory(Intent.CATEGORY_OPENABLE);i.putExtra(Intent.EXTRA_TITLE,"Samsung-carrier-icons.zip");startActivityForResult(i,EXPORT);});
         Button refresh=new Button(this);refresh.setText("Actualiser le catalogue");add(root,refresh,4);refresh.setOnClickListener(v->loadCatalog(true));
-        add(root,text("Catalogue 4.5 · Ultra-éco : pack Free Mobile non officiel, typographie harmonisée. Profils CSC issus des firmwares S23 extraits. Singtel, StarHub et M1 : aucun style distinct établi ; KDDI et SoftBank : CSC non extraits. Les profils vérifiés utilisent les ressources natives locales, sans substitution générique. Activez le module pour SystemUI dans LSPosed. Après application, redémarrez normalement l’appareil pour charger le style.",14),16);
+        add(root,text("Catalogue 4.6 · Ultra-éco strict : pack Free Mobile non officiel, typographie harmonisée. Profils CSC issus des firmwares S23 extraits. Singtel, StarHub et M1 : aucun style distinct établi ; KDDI et SoftBank : CSC non extraits. Les profils vérifiés utilisent les ressources natives locales, sans substitution générique. Activez le module pour SystemUI dans LSPosed. Après application, redémarrez normalement l’appareil pour charger le style.",14),16);
         loadCatalog(false);
     }
     private static String canonical(String c){return RegionalProfiles.supported(c);}
@@ -212,13 +217,16 @@ public final class MainActivity extends Activity {
         dialog.show();
     }
     private void preview(ImageView image,String name){
+        if(isDestroyed())return;
         final Resources r=system;final String key=catalogKey+"|"+name;
+        if(key.equals(image.getTag())&&image.getDrawable()!=null)return;
         image.setTag(key);image.setImageDrawable(null);image.setScaleType(ImageView.ScaleType.FIT_CENTER);
         if(name.isEmpty()||r==null||isDestroyed())return;
         Bitmap cached=previewCache.get(key);
         if(cached!=null){image.setImageBitmap(cached);return;}
+        final java.lang.ref.WeakReference<ImageView> target=new java.lang.ref.WeakReference<>(image);
         previews.execute(()->{
-            if(Thread.currentThread().isInterrupted())return;
+            if(Thread.currentThread().isInterrupted()||!previewActive)return;
             try{
                 Bitmap bitmap=previewCache.get(key);
                 if(bitmap==null){
@@ -226,20 +234,35 @@ public final class MainActivity extends Activity {
                     if(d==null){int id=IconCatalog.id(r,name);if(id==0)return;d=r.getDrawable(id,null).mutate();d.setTint(Color.WHITE);}
                     int w=d.getIntrinsicWidth(),h=d.getIntrinsicHeight();
                     if(w<=0||h<=0||w>512||h>512)return;
-                    bitmap=IconCatalog.render(d,w*3,h*3);previewCache.put(key,bitmap);
+                    float scale=Math.min(2f,128f/Math.max(w,h));
+                    bitmap=IconCatalog.render(d,Math.max(1,Math.round(w*scale)),Math.max(1,Math.round(h*scale)));
+                    if(!previewActive)return;
+                    previewCache.put(key,bitmap);
                 }
                 final Bitmap result=bitmap;
-                runOnUiThread(()->{if(!isDestroyed()&&key.equals(image.getTag()))image.setImageBitmap(result);});
+                runOnUiThread(()->{ImageView v=target.get();if(previewActive&&!isDestroyed()&&v!=null&&key.equals(v.getTag()))v.setImageBitmap(result);});
             }catch(Exception ignored){}
         });
     }
-    @Override protected void onDestroy(){previews.shutdownNow();super.onDestroy();}
+    @Override protected void onStart(){super.onStart();previewActive=true;if(ready)restoreMissingPreviews(root);}
+    @Override protected void onStop(){previewActive=false;previews.getQueue().clear();super.onStop();}
+    private void restoreMissingPreviews(View view){
+        if(view instanceof ImageView){
+            ImageView image=(ImageView)view;Object tag=image.getTag();
+            String prefix=catalogKey+"|";
+            if(image.getDrawable()==null&&tag instanceof String&&((String)tag).startsWith(prefix))preview(image,((String)tag).substring(prefix.length()));
+        }else if(view instanceof android.view.ViewGroup){
+            android.view.ViewGroup group=(android.view.ViewGroup)view;
+            for(int i=0;i<group.getChildCount();i++)restoreMissingPreviews(group.getChildAt(i));
+        }
+    }
+    @Override protected void onDestroy(){previewActive=false;previews.shutdownNow();previewCache.evictAll();super.onDestroy();}
     private void updateApply(){if(apply!=null)apply.setEnabled(ready);}
     private void save(){
         if(!ready||loading)return;
         SharedPreferences.Editor edit=prefs.edit().putInt("schema",7).putString("carrier",carrier)
             .putString("catalogKey",catalogKey).putString("sources",android.text.TextUtils.join(",",names))
-            .putBoolean("reserve",reserve.isChecked()).putBoolean("hideArrows",hideArrows.isChecked()).putBoolean("ecoMode",ecoMode.isChecked())
+            .putBoolean("reserve",reserve.isChecked()).putBoolean("hideArrows",hideArrows.isChecked()).putBoolean("compatibility46",!ecoMode.isChecked())
             .putBoolean("forceAdvanced",forceAdvanced.isEnabled()&&forceAdvanced.isChecked())
             .putBoolean("autoRestart",autoRestart.isChecked());
         for(String group:IconCatalog.GROUPS){IconSelection sel=selections.get(group);if(sel==null)sel=IconSelection.stock();edit.putString("style_"+group,sel.name).putString("source_"+group,sel.carrier); }
