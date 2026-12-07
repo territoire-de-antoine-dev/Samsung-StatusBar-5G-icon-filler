@@ -20,6 +20,7 @@ final class IconSelection {
     }
     // Roaming remains a separate category; do not offer signal, activity or emergency glyphs.
     static ArrayList<String> allowed(IconCatalog.ChoiceIndex index,String source,String group){
+        if("roaming".equals(group))return new ArrayList<>();
         java.util.LinkedHashSet<String> out=new java.util.LinkedHashSet<>(index.get(source,group));
         if(!"roaming".equals(group))for(String other:IconCatalog.GROUPS)if(!"roaming".equals(other))out.addAll(index.get(source,other));
         return new ArrayList<>(out);

@@ -63,10 +63,10 @@ public final class MainActivity extends Activity {
         options=column();add(root,options,12);
         details=column();add(root,details,16);
         reserve=new CheckBox(this);reserve.setText("Réserver de l’espace pour les flèches de trafic");reserve.setChecked(prefs.getBoolean("reserve",true));add(root,reserve,12);
-        hideArrows=new CheckBox(this);hideArrows.setText("Masquer les flèches de trafic mobile");hideArrows.setChecked(prefs.getBoolean("hideArrows",false));add(root,hideArrows,8);
+        hideArrows=new CheckBox(this);hideArrows.setText("Masquer les flèches de trafic mobile (coché = masquées)");hideArrows.setChecked(prefs.getBoolean("hideArrows",false));add(root,hideArrows,8);
         reserve.setEnabled(!hideArrows.isChecked());hideArrows.setOnCheckedChangeListener((v,checked)->reserve.setEnabled(!checked));
         ecoMode=new CheckBox(this);ecoMode.setText("Mode ultra-éco strict (recommandé)");ecoMode.setChecked(!prefs.getBoolean("compatibility46",false));add(root,ecoMode,8);
-        add(root,text("Mode strict : aucun hook global de dessin, de visibilité ou de redimensionnement ; bitmaps à la résolution de l’écran. La compatibilité dynamique est facultative et peut consommer davantage. Après une mise à jour du firmware, actualisez le catalogue puis appliquez le style.",13),4);
+        add(root,text("Mode strict : géométrie Samsung conservée, aucun hook global de dessin ni de redimensionnement. La compatibilité facultative ajoute uniquement un contrôle de visibilité des flèches. Après une mise à jour du firmware, actualisez le catalogue puis appliquez le style.",13),4);
         forceAdvanced=new CheckBox(this);forceAdvanced.setText("Style 5G avancée sur toute connexion 5G (cosmétique)");forceAdvanced.setChecked(prefs.getBoolean("forceAdvanced",false));add(root,forceAdvanced,8);
         add(root,text("Affichage uniquement : aucune modification du modem ou de la bande de fréquence.",13),4);
         autoRestart=new CheckBox(this);autoRestart.setText("Redémarrer SystemUI après application (root)");autoRestart.setChecked(prefs.getBoolean("autoRestart",false));add(root,autoRestart,8);
@@ -76,7 +76,7 @@ public final class MainActivity extends Activity {
         export=new Button(this);export.setText("Exporter les icônes natives (ZIP)");export.setEnabled(false);add(root,export,4);
         export.setOnClickListener(v->{Intent i=new Intent(Intent.ACTION_CREATE_DOCUMENT);i.setType("application/zip");i.addCategory(Intent.CATEGORY_OPENABLE);i.putExtra(Intent.EXTRA_TITLE,"Samsung-carrier-icons.zip");startActivityForResult(i,EXPORT);});
         Button refresh=new Button(this);refresh.setText("Actualiser le catalogue");add(root,refresh,4);refresh.setOnClickListener(v->loadCatalog(true));
-        add(root,text("Catalogue 4.6 · Ultra-éco strict : pack Free Mobile non officiel, typographie harmonisée. Profils CSC issus des firmwares S23 extraits. Singtel, StarHub et M1 : aucun style distinct établi ; KDDI et SoftBank : CSC non extraits. Les profils vérifiés utilisent les ressources natives locales, sans substitution générique. Activez le module pour SystemUI dans LSPosed. Après application, redémarrez normalement l’appareil pour charger le style.",14),16);
+        add(root,text("Catalogue 4.7 · Géométrie Samsung : pack Free Mobile non officiel, typographie harmonisée. Profils CSC issus des firmwares S23 extraits. Singtel, StarHub et M1 : aucun style distinct établi ; KDDI et SoftBank : CSC non extraits. Les profils vérifiés utilisent les ressources natives locales, sans substitution générique. Activez le module pour SystemUI dans LSPosed. Après application, redémarrez normalement l’appareil pour charger le style.",14),16);
         loadCatalog(false);
     }
     private static String canonical(String c){return RegionalProfiles.supported(c);}
@@ -139,11 +139,13 @@ public final class MainActivity extends Activity {
         if("original".equals(carrier)){add(details,text("Icônes système d’origine. Le masquage des flèches reste indépendant.",15),4);apply.setEnabled(ready);return;}
         if(RegionalProfiles.documented(carrier))add(details,text(RegionalProfiles.description(carrier),14),6);
         if(FreePack.CARRIER.equals(carrier))add(details,text("Édition fan non officielle : 5G+ compact avec traits de vitesse séparés, 4G, 4Ge et 4Ge+, typographie d’origine du pack restaurée (v4.1). Aucun partenariat Free ni changement du réseau réel.",14),6);
+        add(details,text("Itinérance et indicateurs associés : toujours Samsung d’origine pour éviter les superpositions.",14),6);
         add(details,text("Personnaliser chaque réseau",20),8);
         add(details,text("Touchez une ligne pour choisir une icône de n’importe quel opérateur et type de données (par exemple 5GE sur 4G). Affichage cosmétique : le réseau réel ne change pas.",14),4);
         int unavailable=0;
         for(int i=0;i<IconCatalog.GROUPS.length;i++){
             String group=IconCatalog.GROUPS[i];
+            if("roaming".equals(group))continue;
             ArrayList<IconSelection> all=IconSelection.options(index,group);
             if(all.size()<=1){unavailable++;continue;}
             makePicker(IconCatalog.GROUP_LABELS[i],group,all);

@@ -122,8 +122,8 @@ final class IconCatalog {
         String n=name.toLowerCase(Locale.ROOT);
         if(n.contains("wifi")||n.contains("wlan")||n.contains("satellite")||n.contains("sos")||n.contains("emergency")||n.contains("airplane")) return "";
         if (!(n.startsWith("stat_sys_data") || n.startsWith("stat_sys_roam") || n.startsWith("stat_sys_mobile") || n.startsWith("stat_sys_signal_roam") || (n.startsWith("ic_")&&(n.contains("mobiledata")||n.contains("mobile_data")||n.contains("roaming")||n.contains("data_type"))))) return "";
-        if(n.contains("activity")||n.contains("traffic")||n.contains("arrow")) return "";
-        if(token(n,"roaming|roam") && !token(n,"5g|4g|lte|3g|2g|h|hplus|e|g|1x")) return "roaming";
+        if(StatusIconPolicy.protectedIcon(n))return "";
+        if(!StatusIconPolicy.standaloneData(n))return "";
         if(token(n,"5ge|5g_e|5g_evolution")) return "lte";
         if(token(n,"5ga|5g_advanced|5g_a"))return "5g_adv";
         if(token(n,"5g")&&token(n,"available"))return "5g_available";
@@ -141,15 +141,11 @@ final class IconCatalog {
         if(token(n,"g|gprs")) return "g";
         return "";
     }
-    static boolean activity(String n) {
-        n=n.toLowerCase(Locale.ROOT);
-        if(n.contains("wifi")||n.contains("wlan")||n.contains("ethernet")||n.contains("satellite")||n.contains("sos")||n.contains("roam")) return false;
-        return (n.startsWith("stat_sys_data")||n.startsWith("stat_sys_mobile")||n.startsWith("ic_mobile")||n.startsWith("ic_data")||n.startsWith("ic_cell"))
-            && token(n,"activity|traffic|arrow|arrows|in|out|inout|in_out|out_in|updown") && group(n).isEmpty()
-            && !token(n,"disabled|disconnected|cross|blocked|off|no|none");
-    }
+    static boolean activity(String n) {return StatusIconPolicy.standaloneTraffic(n);}
     static boolean network(String n){
-        if(!(n.startsWith("stat_sys_data")||n.startsWith("stat_sys_roam")||n.startsWith("stat_sys_mobile")||n.startsWith("stat_sys_signal")||n.startsWith("ic_")))return false;
+        if(StatusIconPolicy.protectedIcon(n))return false;
+        if(activity(n))return true;
+        if(!(n.startsWith("stat_sys_data")||n.startsWith("stat_sys_mobile")||n.startsWith("stat_sys_signal")||n.startsWith("ic_")))return false;
         return !group(n).isEmpty()||activity(n)||signalKey(n)!=null||n.matches("stat_sys_signal_(?:5level|w16_chn)_[0-5]");
     }
     // Only explicit numbered cellular strength assets, never emergency or no-service indicators.
@@ -172,8 +168,7 @@ final class IconCatalog {
     private static boolean classifyUsable(String n) {
         String g=group(n);
         if(g.isEmpty()||(!g.equals("5g_available")&&token(n,"available"))||token(n,"disabled|disconnected|cross|blocked|off|no|none|activity|traffic|arrow|arrows|in|out|inout"))return false;
-        if(!g.equals("roaming")&&token(n,"roam|roaming"))return false;
-        return g.equals("roaming")||n.startsWith("stat_sys_data_connected_")||n.startsWith("stat_sys_data_fully_connected_")||n.startsWith("stat_sys_data_type_")||n.startsWith("ic_")||n.startsWith("stat_sys_mobile_type_");
+        return StatusIconPolicy.standaloneData(n);
     }
     static boolean connected5g(String n){return usable(n)&&(group(n).equals("5g")||group(n).equals("5g_adv"));}
     static ArrayList<String> discover(Resources r){return discover(r,java.util.Collections.emptyMap());}
@@ -210,6 +205,7 @@ final class IconCatalog {
         return new ArrayList<>(names);
     }
     static ArrayList<String> choices(ArrayList<String> names,String carrier,String group){
+        if("roaming".equals(group))return new ArrayList<>();
         if(FreePack.CARRIER.equals(carrier))return FreePack.choices(group);
         if("custom".equals(carrier))return new ArrayList<>();
         if(RegionalProfiles.documented(carrier)||RegionalProfiles.singapore(carrier))return RegionalProfiles.choices(names,carrier,group);

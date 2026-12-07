@@ -3,24 +3,29 @@ from pathlib import Path
 src=Path("app/src/main/java/com/demo/boldneticons/Hook.java").read_text()
 provider=Path("app/src/main/java/com/demo/boldneticons/ConfigProvider.java").read_text()
 ui=Path("app/src/main/java/com/demo/boldneticons/MainActivity.java").read_text()
+catalog=Path("app/src/main/java/com/demo/boldneticons/IconCatalog.java").read_text()
 assert '"onDraw"' not in src and '"layout",int.class' not in src
-assert 'mobileTree(' not in src and 'input.getPixel(' not in src
-assert 'if(!ecoMode){' in src
+assert 'setLayoutParams(' not in src and 'setImageDrawable"' not in src and 'setImageResource"' not in src
+assert 'installSizeHook' not in src and 'wideIcons' not in src
 assert 'config.getBoolean("ecoMode",true)' in src
 assert '!p.getBoolean("compatibility46",false)' in provider
-assert 'if(!typeViewIds.contains(v.getId()))return;' in src
+assert 'boolean visibilityHook=!ecoMode&&hideArrows' in src
 assert 'Bitmap nativeImage=rendered.get(renderKey)' in src
-assert 'Bitmap fitted=nativeImage;' in src
 assert 'if(!"roaming".equals(other))' in src
 assert 'if(!choices.contains(dst))continue;' in src
 assert 'FreePack.migrate(dst)' in src
 assert 'IconCatalog.SYSTEMUI.equals(p.processName)' in src
 assert 'store.discover(' not in src and 'IconCatalog.discover(' not in src
 assert 'selectedByGroup.get(targetGroup)' in src
-assert 'ss=2' in src and 'deviceBitmap(fitted,ss,densityDpi,deviceBitmaps)' in src
-assert 'state.newDrawable(res).mutate()' in src
-assert 'if(!ecoMode)wideIcons.add(image)' in src
+assert 'ss=2' in src and 'state.newDrawable(res).mutate()' in src
 assert 'attachHook.unhook()' in src
 assert 'previews.getQueue().clear()' in ui and 'allowCoreThreadTimeOut(true)' in ui
-assert 'previewActive=false' in ui
-print("4.6 static regression guards passed; energy savings need device measurements")
+assert 'StatusIconPolicy.protectedIcon(src)' in src
+assert 'StatusIconPolicy.standaloneData(src)' in src
+assert 'StatusIconPolicy.standaloneTraffic(n)' in catalog
+assert 'fitStock(nativeImage,ink,w,h,slot,reserve)' in src
+assert 'Bitmap.createBitmap(w,h,Bitmap.Config.ARGB_8888)' in src
+assert 'v.setScaleX(0f);v.setScaleY(0f)' in src
+assert 'v instanceof android.widget.ImageView' in src
+assert 'if("roaming".equals(group))continue;' in src
+print("4.7 static geometry and ultra-eco regression guards passed")
