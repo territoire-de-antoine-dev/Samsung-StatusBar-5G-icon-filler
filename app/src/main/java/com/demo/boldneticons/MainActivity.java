@@ -66,7 +66,7 @@ public final class MainActivity extends Activity {
         hideArrows=new CheckBox(this);hideArrows.setText("Masquer les flèches de trafic mobile (coché = masquées)");hideArrows.setChecked(prefs.getBoolean("hideArrows",false));add(root,hideArrows,8);
         reserve.setEnabled(!hideArrows.isChecked());hideArrows.setOnCheckedChangeListener((v,checked)->reserve.setEnabled(!checked));
         ecoMode=new CheckBox(this);ecoMode.setText("Mode ultra-éco strict (recommandé)");ecoMode.setChecked(!prefs.getBoolean("compatibility46",false));add(root,ecoMode,8);
-        add(root,text("Mode strict : géométrie Samsung conservée, aucun hook global de dessin ni de redimensionnement. La compatibilité facultative ajoute uniquement un contrôle de visibilité des flèches. Après une mise à jour du firmware, actualisez le catalogue puis appliquez le style.",13),4);
+        add(root,text("Mode strict : sigles réseau recentrés lorsque les flèches sont masquées ; itinérance Samsung conservée. Aucun hook global de dessin ni de redimensionnement. La compatibilité facultative ajoute uniquement un contrôle de visibilité des flèches. Après une mise à jour du firmware, actualisez le catalogue puis appliquez le style.",13),4);
         forceAdvanced=new CheckBox(this);forceAdvanced.setText("Style 5G avancée sur toute connexion 5G (cosmétique)");forceAdvanced.setChecked(prefs.getBoolean("forceAdvanced",false));add(root,forceAdvanced,8);
         add(root,text("Affichage uniquement : aucune modification du modem ou de la bande de fréquence.",13),4);
         autoRestart=new CheckBox(this);autoRestart.setText("Redémarrer SystemUI après application (root)");autoRestart.setChecked(prefs.getBoolean("autoRestart",false));add(root,autoRestart,8);
@@ -76,7 +76,7 @@ public final class MainActivity extends Activity {
         export=new Button(this);export.setText("Exporter les icônes natives (ZIP)");export.setEnabled(false);add(root,export,4);
         export.setOnClickListener(v->{Intent i=new Intent(Intent.ACTION_CREATE_DOCUMENT);i.setType("application/zip");i.addCategory(Intent.CATEGORY_OPENABLE);i.putExtra(Intent.EXTRA_TITLE,"Samsung-carrier-icons.zip");startActivityForResult(i,EXPORT);});
         Button refresh=new Button(this);refresh.setText("Actualiser le catalogue");add(root,refresh,4);refresh.setOnClickListener(v->loadCatalog(true));
-        add(root,text("Catalogue 4.7 · Géométrie Samsung : pack Free Mobile non officiel, typographie harmonisée. Profils CSC issus des firmwares S23 extraits. Singtel, StarHub et M1 : aucun style distinct établi ; KDDI et SoftBank : CSC non extraits. Les profils vérifiés utilisent les ressources natives locales, sans substitution générique. Activez le module pour SystemUI dans LSPosed. Après application, redémarrez normalement l’appareil pour charger le style.",14),16);
+        add(root,text("Catalogue 4.7.1 · Icônes recentrées : pack Free Mobile non officiel, typographie harmonisée. Profils CSC issus des firmwares S23 extraits. Singtel, StarHub et M1 : aucun style distinct établi ; KDDI et SoftBank : CSC non extraits. Les profils vérifiés utilisent les ressources natives locales, sans substitution générique. Activez le module pour SystemUI dans LSPosed. Après application, redémarrez normalement l’appareil pour charger le style.",14),16);
         loadCatalog(false);
     }
     private static String canonical(String c){return RegionalProfiles.supported(c);}

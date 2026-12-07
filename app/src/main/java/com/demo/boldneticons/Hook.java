@@ -31,6 +31,7 @@ public final class Hook implements IXposedHookInitPackageResources, IXposedHookL
     private static boolean ecoMode;
     private static XC_MethodHook.Unhook attachHook;
     private static final java.util.Set<Integer> arrowViewIds=new java.util.HashSet<>();
+    private static final java.util.Set<Integer> typeViewIds=new java.util.HashSet<>();
     @Override public void handleInitPackageResources(XC_InitPackageResources.InitPackageResourcesParam p) {
         if (!IconCatalog.SYSTEMUI.equals(p.packageName)) return;
         synchronized (Hook.class) { if(applied)return; systemResources = p.res; applyIfReady(); }
@@ -122,7 +123,10 @@ public final class Hook implements IXposedHookInitPackageResources, IXposedHookL
             java.util.IdentityHashMap<Bitmap,Bitmap> deviceBitmaps=new java.util.IdentityHashMap<>();
             java.util.Map<String,Integer> resourceIds=new java.util.HashMap<>();
             final int densityDpi=r.getDisplayMetrics().densityDpi, ss=2;
-            int skipped=0, arrows=0;
+            int skipped=0, arrows=0, centered=0;
+            final int labelHeight=Math.max(1,Math.round(12*r.getDisplayMetrics().density));
+            final int labelPadding=Math.max(1,Math.round(.7f*r.getDisplayMetrics().density));
+            final int labelMaxWidth=Math.max(1,Math.round(42*r.getDisplayMetrics().density));
             java.util.Map<Integer,Drawable.ConstantState> nativeSignals=new java.util.LinkedHashMap<>();
             if("chn".equals(carrier)){
                 boolean complete=true;for(int level=0;level<=5;level++)if(IconCatalog.id(r,"stat_sys_signal_5level_"+level)==0||IconCatalog.id(r,"stat_sys_signal_w16_chn_"+level)==0)complete=false;
@@ -173,11 +177,11 @@ public final class Hook implements IXposedHookInitPackageResources, IXposedHookL
                     String dst=selectedByGroup.get(targetGroup);if(dst==null)continue;
                     String source=sourceByGroup.get(targetGroup);
                     boolean fan=FreePack.CARRIER.equals(source);
-                    // Preserve Samsung's original canvas dimensions, even for wide carrier logos.
+                    // Keep stock signal/roaming separate. Recenter data labels when arrows are hidden.
                     // Reuse a single rendered bitmap per selected drawing and geometry.
                     int targetId=fan?0:resourceId(r,resourceIds,dst);
                     if(!fan&&targetId==0)continue;
-                    if(!fan&&targetId==from)continue;
+                    if(!fan&&targetId==from&&!hideArrows)continue;
                     String renderKey=fan?"fan:"+dst:"native:"+targetId;
                     Bitmap nativeImage=rendered.get(renderKey);
                     if(nativeImage==null){
@@ -192,19 +196,34 @@ public final class Hook implements IXposedHookInitPackageResources, IXposedHookL
                     Drawable original=r.getDrawable(from,null);
                     int w=original.getIntrinsicWidth(),h=original.getIntrinsicHeight();
                     if(w<=0||h<=0||w>512||h>512)continue;
-                    // The original drawable's ink rectangle preserves the stock alignment and
-                    // transparent margins reserved for neighbouring/overlay indicators.
-                    Bitmap stock=IconCatalog.render(original,w,h);
-                    Rect slot=visibleBounds(stock);stock.recycle();
-                    if(slot.isEmpty())continue;
-                    String fitKey=renderKey+":"+w+":"+h+":"+slot.flattenToString()+":"+reserve;
-                    Bitmap image=fittedCache.get(fitKey);
-                    if(image==null){
-                        Rect ink=inkBounds.get(nativeImage);
-                        if(ink==null){ink=visibleBounds(nativeImage);inkBounds.put(nativeImage,ink);}
-                        if(ink.isEmpty())continue;
-                        image=fitStock(nativeImage,ink,w,h,slot,reserve);
-                        image.setDensity(densityDpi);fittedCache.put(fitKey,image);
+                    Rect ink=inkBounds.get(nativeImage);
+                    if(ink==null){ink=visibleBounds(nativeImage);inkBounds.put(nativeImage,ink);}
+                    if(ink.isEmpty())continue;
+                    Bitmap image;
+                    if(hideArrows){
+                        // Do not shrink into the original tiny, top-aligned RAT ink rectangle.
+                        // Preserve the canvas height and center the glyph in it. Intrinsic width
+                        // may grow only for this standalone data label; never for roaming/signal.
+                        DataIconGeometry geometry=DataIconGeometry.centered(w,h,ink.width(),ink.height(),labelHeight,labelPadding,labelMaxWidth);
+                        String fitKey=renderKey+":center:"+geometry.width+":"+geometry.height+":"+geometry.inkWidth+":"+geometry.inkHeight;
+                        image=fittedCache.get(fitKey);
+                        if(image==null){
+                            image=Bitmap.createBitmap(geometry.width,geometry.height,Bitmap.Config.ARGB_8888);
+                            new Canvas(image).drawBitmap(nativeImage,ink,new Rect(geometry.left,geometry.top,geometry.left+geometry.inkWidth,geometry.top+geometry.inkHeight),new Paint(Paint.ANTI_ALIAS_FLAG|Paint.FILTER_BITMAP_FLAG));
+                            image.setDensity(densityDpi);fittedCache.put(fitKey,image);
+                        }
+                        centered++;
+                    }else{
+                        // With traffic arrows visible, keep their original slot unmodified.
+                        Bitmap stock=IconCatalog.render(original,w,h);
+                        Rect slot=visibleBounds(stock);stock.recycle();
+                        if(slot.isEmpty())continue;
+                        String fitKey=renderKey+":stock:"+w+":"+h+":"+slot.flattenToString()+":"+reserve;
+                        image=fittedCache.get(fitKey);
+                        if(image==null){
+                            image=fitStock(nativeImage,ink,w,h,slot,reserve);
+                            image.setDensity(densityDpi);fittedCache.put(fitKey,image);
+                        }
                     }
                     replaced.add(from);ids.add(from);images.add(image);
                 } catch(Throwable t) {skipped++;if(skipped<=3)XposedBridge.log(TAG+"Skipped "+src+": "+t);}
@@ -235,11 +254,11 @@ public final class Hook implements IXposedHookInitPackageResources, IXposedHookL
                 final Drawable.ConstantState state=e.getValue();
                 r.setReplacement(e.getKey(),new XResources.DrawableLoader(){@Override public Drawable newDrawable(XResources res,int id){return state.newDrawable(res).mutate();}});
             }
-            int layouts=hideArrows?installArrowLayouts(r):0;
+            int layouts=hideArrows?installArrowLayouts(r,centered>0):0;
             boolean visibilityHook=!ecoMode&&hideArrows&&!arrowViewIds.isEmpty()&&installActivityViewHook();
             long retained=0;
             for(Bitmap image:loaders.keySet())retained+=image.getAllocationByteCount();
-            XposedBridge.log(TAG+"4.7 "+(ecoMode?"eco":"compat")+"; replacements="+ids.size()+"; arrow resources="+arrows+"; arrow view ids="+arrowViewIds.size()+"; unique final bitmaps="+loaders.size()+"; bitmap bytes="+retained+"; layouts="+layouts+"; skipped="+skipped+"; CHN signals="+nativeSignals.size()+"; global view hooks="+(visibilityHook?"visibility only":"disabled")+"; stock geometry=true");
+            XposedBridge.log(TAG+"4.7.1 "+(ecoMode?"eco":"compat")+"; replacements="+ids.size()+"; arrow resources="+arrows+"; arrow view ids="+arrowViewIds.size()+"; unique final bitmaps="+loaders.size()+"; bitmap bytes="+retained+"; layouts="+layouts+"; skipped="+skipped+"; CHN signals="+nativeSignals.size()+"; global view hooks="+(visibilityHook?"visibility only":"disabled")+"; centered labels="+centered+"; protected roaming=true");
         } catch(Throwable t) {XposedBridge.log(TAG+"Stock fallback: "+t);}
         finally{context=null;systemResources=null;}
     }
@@ -260,9 +279,10 @@ public final class Hook implements IXposedHookInitPackageResources, IXposedHookL
     private static void resolveIds(Resources r,java.util.Set<Integer> out,String... names){
         for(String name:names){int id=r.getIdentifier(name,"id",IconCatalog.SYSTEMUI);if(id!=0)out.add(id);}
     }
-    // Only dedicated traffic ImageViews are touched. No containers, signal bars,
-    // type widths, margins, constraints or other indicators are modified.
-    private static int installArrowLayouts(XResources r){
+    // Only dedicated RAT and traffic ImageViews are touched at inflation.
+    // No signal/roaming view, parent dimensions, margins or constraints are rewritten.
+    private static int installArrowLayouts(XResources r,final boolean centerLabels){
+        if(centerLabels)resolveIds(r,typeViewIds,"mobile_type","mobile_type_image","mobile_type_icon","mobile_data_type","mobile_data_type_icon");
         resolveIds(r,arrowViewIds,"mobile_in","mobile_out","mobile_inout","mobile_in_out","mobile_out_in",
             "mobile_activity","mobile_activity_in","mobile_activity_out","mobile_activity_inout",
             "mobile_data_activity","mobile_data_activity_in","mobile_data_activity_out","mobile_data_activity_inout",
@@ -270,7 +290,7 @@ public final class Hook implements IXposedHookInitPackageResources, IXposedHookL
             "mobile_activity_left","mobile_activity_right","mobile_activity_up","mobile_activity_down",
             "mobile_data_in","mobile_data_out","mobile_data_inout","mobile_data_activity_image",
             "mobile_traffic_in","mobile_traffic_out","mobile_traffic_inout","mobile_traffic");
-        if(arrowViewIds.isEmpty())return 0;
+        if(arrowViewIds.isEmpty()&&typeViewIds.isEmpty())return 0;
         int count=0;
         java.util.Set<Integer> layouts=new java.util.HashSet<>();
         for(String name:new String[]{"status_bar_mobile_signal_group","status_bar_mobile_signal_group_new",
@@ -285,6 +305,23 @@ public final class Hook implements IXposedHookInitPackageResources, IXposedHookL
                     @Override public void handleLayoutInflated(LayoutInflatedParam p){
                         try{
                             android.view.View root=p.view;if(root==null)return;
+                            if(centerLabels)for(int typeId:typeViewIds){
+                                android.view.View v=root.findViewById(typeId);
+                                if(!(v instanceof android.widget.ImageView))continue;
+                                // A horizontal LinearLayout allocates siblings distinct slots.
+                                // Never widen inside FrameLayout, ConstraintLayout, weighted
+                                // layouts or arbitrary parents where overlays could collide.
+                                if(!(v.getParent() instanceof android.widget.LinearLayout))continue;
+                                android.widget.LinearLayout parent=(android.widget.LinearLayout)v.getParent();
+                                if(parent.getOrientation()!=android.widget.LinearLayout.HORIZONTAL)continue;
+                                if(!(v.getLayoutParams() instanceof android.widget.LinearLayout.LayoutParams))continue;
+                                android.widget.LinearLayout.LayoutParams lp=(android.widget.LinearLayout.LayoutParams)v.getLayoutParams();
+                                if(lp.weight!=0f||lp.width<=0)continue;
+                                if(lp.leftMargin<0||lp.rightMargin<0||lp.getMarginStart()<0||lp.getMarginEnd()<0)continue;
+                                // One-time inflation only, only the explicitly named RAT view.
+                                lp.width=android.view.ViewGroup.LayoutParams.WRAP_CONTENT;
+                                v.setLayoutParams(lp);
+                            }
                             for(int arrowId:arrowViewIds){
                                 android.view.View v=root.findViewById(arrowId);
                                 if(v instanceof android.widget.ImageView){

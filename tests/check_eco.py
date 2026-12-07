@@ -5,7 +5,12 @@ provider=Path("app/src/main/java/com/demo/boldneticons/ConfigProvider.java").rea
 ui=Path("app/src/main/java/com/demo/boldneticons/MainActivity.java").read_text()
 catalog=Path("app/src/main/java/com/demo/boldneticons/IconCatalog.java").read_text()
 assert '"onDraw"' not in src and '"layout",int.class' not in src
-assert 'setLayoutParams(' not in src and 'setImageDrawable"' not in src and 'setImageResource"' not in src
+assert src.count('setLayoutParams(')==1 and 'setImageDrawable"' not in src and 'setImageResource"' not in src
+assert 'parent.getOrientation()!=android.widget.LinearLayout.HORIZONTAL' in src
+assert 'lp.weight!=0f||lp.width<=0' in src
+assert 'if(centerLabels)for(int typeId:typeViewIds)' in src
+assert 'DataIconGeometry.centered(w,h,ink.width(),ink.height()' in src
+assert 'if(!fan&&targetId==from&&!hideArrows)continue;' in src
 assert 'installSizeHook' not in src and 'wideIcons' not in src
 assert 'config.getBoolean("ecoMode",true)' in src
 assert '!p.getBoolean("compatibility46",false)' in provider
@@ -28,4 +33,4 @@ assert 'Bitmap.createBitmap(w,h,Bitmap.Config.ARGB_8888)' in src
 assert 'v.setScaleX(0f);v.setScaleY(0f)' in src
 assert 'v instanceof android.widget.ImageView' in src
 assert 'if("roaming".equals(group))continue;' in src
-print("4.7 static geometry and ultra-eco regression guards passed")
+print("4.7.1 static geometry and ultra-eco regression guards passed")
