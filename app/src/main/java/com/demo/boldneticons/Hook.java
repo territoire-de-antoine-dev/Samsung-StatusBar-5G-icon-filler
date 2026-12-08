@@ -326,7 +326,7 @@ public final class Hook implements IXposedHookInitPackageResources, IXposedHookL
             boolean visibilityHook=!ecoMode&&hideArrows&&!arrowViewIds.isEmpty()&&installActivityViewHook();
             long retained=0;
             for(Bitmap image:loaders.keySet())retained+=image.getAllocationByteCount();
-            XposedBridge.log(TAG+"4.9.1 "+(ecoMode?"eco":"compat")+"; replacements="+ids.size()+"; arrow resources="+arrows+"; arrow view ids="+arrowViewIds.size()+"; unique final bitmaps="+loaders.size()+"; bitmap bytes="+retained+"; layouts="+layouts+"; skipped="+skipped+"; CHN signals="+nativeSignals.size()+"; global view hooks="+(visibilityHook?"visibility only":"disabled")+"; centered labels="+centered+"; protected roaming=true");
+            XposedBridge.log(TAG+"4.9.2 "+(ecoMode?"eco":"compat")+"; replacements="+ids.size()+"; arrow resources="+arrows+"; arrow view ids="+arrowViewIds.size()+"; unique final bitmaps="+loaders.size()+"; bitmap bytes="+retained+"; layouts="+layouts+"; skipped="+skipped+"; CHN signals="+nativeSignals.size()+"; global view hooks="+(visibilityHook?"visibility only":"disabled")+"; centered labels="+centered+"; protected roaming=true");
         } catch(Throwable t) {XposedBridge.log(TAG+"Stock fallback: "+t);}
         finally{context=null;systemResources=null;}
     }

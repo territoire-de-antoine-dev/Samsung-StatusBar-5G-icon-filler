@@ -1,42 +1,48 @@
 package com.demo.boldneticons;
 import static com.demo.boldneticons.N78Policy.*;
 public final class N78PolicyTest {
+    private static final long NOW=1000000L;
     private static void check(boolean b,String why){if(!b)throw new AssertionError(why);}
+    private static int d(int p,long pt,boolean pn,int c,long ct,int r,long rt,int link,int range,boolean allow,long st,long lost){
+        return decision(true,true,NOW,p,pt,pn,c,ct,r,rt,link,range,allow,st,lost);
+    }
     public static void main(String[] args){
-        long now=1000000L;
+        long t=NOW-10;
         check(band(new int[]{78},643392,3650880)==MATCH,"n78");
         check(band(new int[]{78},0,0)==MATCH,"explicit band");
         check(band(new int[]{28},155000,0)==OTHER,"n28");
         check(band(new int[]{77},643392,0)==OTHER,"n77 overlap");
-        check(band(new int[]{78,77},643392,0)==AMBIGUOUS,"multiband identity");
+        check(band(new int[]{78,77},643392,0)==AMBIGUOUS,"multiband");
         check(band(new int[]{0},643392,0)==AMBIGUOUS,"ARFCN not unique");
         check(band(new int[]{0},0,3500000)==AMBIGUOUS,"frequency not unique");
         check(band(new int[]{78},155000,0)==UNKNOWN,"contradiction");
         check(band(new int[]{0},0,0)==UNKNOWN,"Samsung zeros");
-        check(serving(1)&&serving(2)&&!serving(0)&&!serving(2147483647),"NSA secondary only");
-        check(dataRatEligible(13)&&dataRatEligible(19)&&dataRatEligible(20)&&dataRatEligible(0)&&!dataRatEligible(15),"eligible data RATs");
-        check(active(true,true,now,MATCH,now,UNKNOWN,-1),"physical NSA/SA");
-        check(active(true,true,now,UNKNOWN,now,MATCH,now-1000),"fresh secondary fallback");
-        check(!active(true,true,now,ABSENT,now,MATCH,now-1000),"explicit loss");
-        check(!active(true,true,now,OTHER,now,MATCH,now-1000),"other band veto");
-        check(!active(true,true,now,UNKNOWN,now,MATCH,now-CELL_MAX_AGE_MS),"stale cell");
-        check(!active(true,true,now,MATCH,now-PHYSICAL_MAX_AGE_MS,UNKNOWN,-1),"stale PCC");
-        check(!active(true,true,now,UNKNOWN,now,MATCH,now+1),"future cell");
-        check(!active(false,true,now,MATCH,now,MATCH,now),"dual SIM");
-        check(!active(true,false,now,MATCH,now,MATCH,now),"data off");
-        check(!active(true,true,now,AMBIGUOUS,now,AMBIGUOUS,now),"ambiguous");
+        check(serving(1)&&serving(2)&&!serving(0)&&!serving(Integer.MAX_VALUE),"secondary");
+        check(dataRatEligible(13)&&dataRatEligible(19)&&dataRatEligible(20)&&!dataRatEligible(15),"RAT");
+        check(link(true,true,13,3)==NR_UP&&link(true,true,20,0)==NR_UP,"NSA and SA");
+        check(link(true,true,13,2)==NR_DOWN&&link(true,false,13,3)==NR_DOWN,"availability not connection");
+        check(link(false,false,-1,-1)==NR_UNKNOWN,"unknown");
+        check(rangeHigh(true,true,3)&&!rangeHigh(false,true,3)&&!rangeHigh(true,false,3)&&!rangeHigh(true,true,1),"range opt-in");
+        check(d(ABSENT,t,false,UNKNOWN,-1,UNKNOWN,-1,NR_UP,3,true,t,-1)==SERVICE_INFERRED,"Samsung partial PCC: false negative fixed");
+        check(d(UNKNOWN,t,true,UNKNOWN,-1,UNKNOWN,-1,NR_UNKNOWN,3,true,t,-1)==PCC_RANGE_INFERRED,"serving NR plus high");
+        check(d(ABSENT,t,false,UNKNOWN,-1,UNKNOWN,-1,NR_UNKNOWN,3,true,t,-1)==NORMAL,"high without serving NR");
+        check(d(ABSENT,t,false,UNKNOWN,-1,UNKNOWN,-1,NR_UP,1,false,t,-1)==NORMAL,"n28/low");
+        check(d(ABSENT,t,false,UNKNOWN,-1,UNKNOWN,-1,NR_UP,3,false,t,-1)==NORMAL,"opt-in off/roaming");
+        check(d(OTHER,t,true,UNKNOWN,-1,UNKNOWN,-1,NR_UP,3,true,t,-1)==NORMAL,"explicit PCC other veto");
+        check(d(ABSENT,t,false,OTHER,t,UNKNOWN,-1,NR_UP,3,true,t,-1)==NORMAL,"cell other veto");
+        check(d(MATCH,t,true,UNKNOWN,-1,UNKNOWN,-1,NR_UNKNOWN,-1,false,-1,-1)==PCC_CONFIRMED,"exact PCC");
+        check(d(ABSENT,t,false,MATCH,t-1,UNKNOWN,-1,NR_UP,3,true,t,-1)==CELL_CONFIRMED,"fresh cell corroborated");
+        check(d(ABSENT,t,false,MATCH,t-1,UNKNOWN,-1,NR_UNKNOWN,-1,false,-1,-1)==NORMAL,"old cell after omission");
+        check(d(ABSENT,t,false,MATCH,t+1,UNKNOWN,-1,NR_UNKNOWN,-1,false,-1,-1)==CELL_CONFIRMED,"new direct cell");
+        check(d(ABSENT,t,false,UNKNOWN,-1,MATCH,t,NR_UP,3,true,t,-1)==REG_CONFIRMED,"PS NR identity");
+        check(d(MATCH,t,true,MATCH,t,UNKNOWN,-1,NR_DOWN,3,true,t,t)==NORMAL,"loss revokes old evidence");
+        check(d(MATCH,t+1,true,UNKNOWN,-1,UNKNOWN,-1,NR_DOWN,3,false,t,t)==PCC_CONFIRMED,"fresh direct recovery");
+        check(d(ABSENT,t,false,UNKNOWN,-1,UNKNOWN,-1,NR_UP,3,true,NOW-RANGE_MAX_AGE_MS,-1)==NORMAL,"expired high");
+        check(d(MATCH,NOW-PHYSICAL_MAX_AGE_MS,true,UNKNOWN,-1,UNKNOWN,-1,NR_UNKNOWN,-1,false,-1,-1)==NORMAL,"expired PCC");
+        check(d(UNKNOWN,-1,false,MATCH,NOW+1,UNKNOWN,-1,NR_UNKNOWN,-1,false,-1,-1)==NORMAL,"future cell");
+        check(decision(false,true,NOW,MATCH,t,true,UNKNOWN,-1,UNKNOWN,-1,NR_UP,3,true,t,-1)==NORMAL,"dual SIM");
+        check(decision(true,false,NOW,MATCH,t,true,UNKNOWN,-1,UNKNOWN,-1,NR_UP,3,true,t,-1)==NORMAL,"data off");
         check(targetGroup("lte")&&targetGroup("5g")&&!targetGroup("roaming")&&!targetGroup("hplus"),"RAT-only");
-        check(freeHigh(true,true,3,3),"Free NSA high");
-        check(!freeHigh(false,true,3,3)&&!freeHigh(true,false,3,3),"opt-in and home network");
-        check(!freeHigh(true,true,2,3)&&!freeHigh(true,true,3,1)&&!freeHigh(true,true,3,0),"not connected / low / unknown");
-        check(decision(true,true,now,UNKNOWN,now,UNKNOWN,-1,true,now)==INFERRED,"Free high fallback");
-        check(decision(true,true,now,MATCH,now,UNKNOWN,-1,true,now)==CONFIRMED,"exact evidence first");
-        check(decision(true,true,now,ABSENT,now,UNKNOWN,-1,true,now)==NORMAL,"no NR veto");
-        check(decision(true,true,now,OTHER,now,UNKNOWN,-1,true,now)==NORMAL,"other band veto");
-        check(decision(true,true,now,UNKNOWN,now,OTHER,now,true,now)==NORMAL,"other cell veto");
-        check(decision(true,true,now,UNKNOWN,now,UNKNOWN,-1,true,now-RANGE_MAX_AGE_MS)==NORMAL,"expired range");
-        check(decision(false,true,now,UNKNOWN,now,UNKNOWN,-1,true,now)==NORMAL,"multiple SIM");
-        check(decision(true,false,now,UNKNOWN,now,UNKNOWN,-1,true,now)==NORMAL,"disconnected");
-        System.out.println("N78 policy and Free range fallback tests: passed");
+        System.out.println("N78 fusion tests: partial PCC, NSA/SA, exact evidence, Free fallback, loss, expiration and SIM guards passed");
     }
 }

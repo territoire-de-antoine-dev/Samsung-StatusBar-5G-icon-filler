@@ -41,4 +41,7 @@ assert 'list.size()==1' in radio
 assert 'boolean smartRequested=config.getBoolean("smartN78",false)' in src
 assert 'boolean forceAdvanced=!smartRequested' in src
 assert 'new N78Drawable.State' in src
-print("4.9 static geometry and event-only radio source guards passed")
+assert 'DisplayInfoListener' in radio and 'getNetworkRegistrationInfoList()' in radio
+assert 'recordLoss()' in radio and 'setAccessible(' not in radio
+assert 'getServiceState()' not in radio
+print("4.9.2 static geometry and event-only radio source guards passed")

@@ -16,16 +16,17 @@ final class N78Monitor {
     private static final String TAG="[SexyN78] ";
     private final Context context;
     private final boolean allowFreeRange;
-    private boolean freeHigh;
-    private long rangeAt=-1;
-    private int nrState=-1, nrRange=-1;
+    private boolean highAllowed,physicalNr;
+    private long serviceAt=-1,lossAt=-1,regAt=-1;
+    private int nrState=-1,nrRange=-1,nrLink=N78Policy.NR_UNKNOWN,regBand=N78Policy.UNKNOWN;
+    private int psRat=-1,displayRat=-1,displayOverride=-1;
     private boolean homeFree;
-    private java.lang.reflect.Method rangeGetter,stateGetter;
+    private java.lang.reflect.Method rangeGetter,stateGetter,nriGetter;
     private boolean gettersChecked;
     private String lastService="";
     private final Handler main=new Handler(Looper.getMainLooper());
     private final WeakHashMap<Drawable,Boolean> views=new WeakHashMap<>();
-    private final Runnable expiry=()->evaluate("expiration");
+    private final Runnable expiry=()->guard("expiration",()->evaluate("expiration"));
     private volatile boolean active;
     private boolean stopped,eligible,connected;
     private int sub=-1,physical=N78Policy.UNKNOWN,cell=N78Policy.UNKNOWN;
@@ -38,7 +39,8 @@ final class N78Monitor {
     private State state;
     private Physical channels;
     private Cells cells;
-    private boolean stateRegistered,physicalRegistered,cellRegistered;
+    private Display display;
+    private boolean stateRegistered,physicalRegistered,cellRegistered,displayRegistered;
     N78Monitor(Context c,boolean allowFreeRange){context=c;this.allowFreeRange=allowFreeRange;}
     boolean isN78Active(){return active;}
     void track(Drawable d){synchronized(views){views.put(d,Boolean.TRUE);}}
@@ -67,15 +69,16 @@ final class N78Monitor {
         clearRadio();
         if(!ok){evaluate("SIM non unique / données indisponibles");return;}
         eligible=true;sub=id;pinned=base.createForSubscriptionId(id);
-        state=new State();channels=new Physical();cells=new Cells();
+        state=new State();channels=new Physical();cells=new Cells();display=new Display();
         // Separate registrations: denial of precise phone state must not discard CellInfo.
         stateRegistered=register(state,"état data");
         physicalRegistered=register(channels,"PhysicalChannelConfig");
         cellRegistered=register(cells,"CellInfo");
+        displayRegistered=register(display,"DisplayInfo");
         if(!stateRegistered||(!physicalRegistered&&!cellRegistered&&!allowFreeRange)){
             stop("permissions radio insuffisantes");return;
         }
-        log("Observateur actif : SIM data unique ; PCC="+physicalRegistered+" CellInfo="+cellRegistered);
+        log("Observateur actif : SIM data unique ; PCC="+physicalRegistered+" CellInfo="+cellRegistered+" DisplayInfo="+displayRegistered);
         evaluate("attente mesure");
     }
     private boolean register(TelephonyCallback cb,String label){
@@ -85,16 +88,29 @@ final class N78Monitor {
     private void unregister(TelephonyManager tm,TelephonyCallback cb){
         if(tm!=null&&cb!=null)try{tm.unregisterTelephonyCallback(cb);}catch(Throwable ignored){}
     }
-    private void clearRange(){freeHigh=false;rangeAt=-1;}
-    private void clearEvidence(){physical=cell=N78Policy.UNKNOWN;physicalAt=cellAt=-1;clearRange();main.removeCallbacks(expiry);}
+    private void clearService(){
+        highAllowed=false;homeFree=false;serviceAt=regAt=-1;
+        nrState=nrRange=psRat=-1;nrLink=N78Policy.NR_UNKNOWN;regBand=N78Policy.UNKNOWN;
+    }
+    private void clearEvidence(){
+        physical=cell=N78Policy.UNKNOWN;physicalNr=false;physicalAt=cellAt=-1;
+        clearService();main.removeCallbacks(expiry);
+    }
+    private void recordLoss(){
+        lossAt=SystemClock.elapsedRealtime();
+        physical=cell=N78Policy.UNKNOWN;physicalNr=false;physicalAt=cellAt=regAt=-1;
+        regBand=N78Policy.UNKNOWN;highAllowed=false;
+    }
     private void clearRadio(){
-        eligible=false;connected=false;sub=-1;clearEvidence();nrState=nrRange=-1;homeFree=false;lastService="";
+        eligible=false;connected=false;sub=-1;clearEvidence();lossAt=-1;displayRat=displayOverride=-1;lastService="";
         State s=state;Physical p=channels;Cells c=cells;
-        state=null;channels=null;cells=null;
+        Display d=display;
+        state=null;channels=null;cells=null;display=null;
+        if(displayRegistered)unregister(pinned,d);
         if(stateRegistered)unregister(pinned,s);
         if(physicalRegistered)unregister(pinned,p);
         if(cellRegistered)unregister(pinned,c);
-        stateRegistered=physicalRegistered=cellRegistered=false;pinned=null;
+        stateRegistered=physicalRegistered=cellRegistered=displayRegistered=false;pinned=null;
         setActive(false);
     }
     private final class State extends TelephonyCallback implements TelephonyCallback.DataConnectionStateListener,TelephonyCallback.ServiceStateListener{
@@ -104,7 +120,7 @@ final class N78Monitor {
                 // Do not require NR as the data RAT: LTE is valid for NSA.
                 // Keep the connection gate closed for legacy RATs even if an old NR callback follows.
                 connected=connection==TelephonyManager.DATA_CONNECTED&&N78Policy.dataRatEligible(networkType);
-                if(!connected)clearEvidence();
+                if(!connected){clearEvidence();lossAt=SystemClock.elapsedRealtime();}
                 evaluate("data");
             });
         }
@@ -112,45 +128,99 @@ final class N78Monitor {
             guard("service",()->{
                 if(state!=this||service==null)return;
                 if(service.getState()==ServiceState.STATE_POWER_OFF||service.getState()==ServiceState.STATE_EMERGENCY_ONLY){
-                    connected=false;clearEvidence();evaluate("service indisponible");return;
+                    connected=false;clearEvidence();lossAt=SystemClock.elapsedRealtime();evaluate("service indisponible");return;
                 }
                 readService(service);
                 evaluate("ServiceState");
             });
         }
     }
-    // Resolve only two documented AOSP implementation getters; no access override,
-    // no hidden-API exemption, and no Samsung controller or RIL command.
+    // The display callback is corroboration / diagnostics only. NSA availability
+    // and carrier-controlled advanced icons cannot identify a band or prove an NR leg.
+    private final class Display extends TelephonyCallback implements TelephonyCallback.DisplayInfoListener{
+        @Override public void onDisplayInfoChanged(TelephonyDisplayInfo info){
+            guard("DisplayInfo",()->{
+                if(display!=this||info==null)return;
+                int rat=info.getNetworkType(),override=info.getOverrideNetworkType();
+                if(rat==displayRat&&override==displayOverride)return;
+                displayRat=rat;displayOverride=override;
+                evaluate("DisplayInfo (indication seulement)");
+            });
+        }
+    }
+    // Public method lookup only; no accessibility override or hidden-API exemption.
+    private static java.lang.reflect.Method getter(Class<?> owner,String name){
+        try{
+            java.lang.reflect.Method method=owner.getMethod(name);
+            return method.getReturnType()==int.class?method:null;
+        }catch(Throwable ignored){return null;}
+    }
     private void resolveGetters(){
         if(gettersChecked)return;gettersChecked=true;
-        try{
-            java.lang.reflect.Method method=ServiceState.class.getMethod("getNrFrequencyRange");
-            if(method.getReturnType()==int.class)rangeGetter=method;
-        }catch(Throwable ignored){}
-        try{
-            java.lang.reflect.Method method=ServiceState.class.getMethod("getNrState");
-            if(method.getReturnType()==int.class)stateGetter=method;
-        }catch(Throwable ignored){}
-        log("ServiceState getters : range="+(rangeGetter!=null)+" state="+(stateGetter!=null));
+        rangeGetter=getter(ServiceState.class,"getNrFrequencyRange");
+        stateGetter=getter(ServiceState.class,"getNrState");
+        nriGetter=getter(NetworkRegistrationInfo.class,"getNrState");
+        log("Getters : SS_RANGE="+(rangeGetter!=null)+" SS_NR="+(stateGetter!=null)+" NRI_NR="+(nriGetter!=null));
     }
-    private int readGetter(java.lang.reflect.Method method,ServiceState service){
-        if(method==null)return -1;
-        try{Object value=method.invoke(service);return value instanceof Integer?(Integer)value:-1;}
+    private int readGetter(java.lang.reflect.Method method,Object target){
+        if(method==null||target==null)return -1;
+        try{Object value=method.invoke(target);return value instanceof Integer?(Integer)value:-1;}
         catch(Throwable ignored){return -1;}
     }
+    private static int nrValue(int n){return n>=0&&n<=3?n:-1;}
     private void readService(ServiceState service){
         resolveGetters();
-        nrState=readGetter(stateGetter,service);nrRange=readGetter(rangeGetter,service);
-        // Keep only a boolean; never log subscriber identifiers or cell identity.
+        long now=SystemClock.elapsedRealtime();
+        int ssNr=nrValue(readGetter(stateGetter,service)),nriNr=-1;
+        nrRange=readGetter(rangeGetter,service);
+        psRat=-1;regBand=N78Policy.UNKNOWN;regAt=-1;
+        NetworkRegistrationInfo ps=null;
+        try{
+            // API 30+: only packet-switched cellular registration, not voice or IWLAN.
+            for(NetworkRegistrationInfo info:service.getNetworkRegistrationInfoList()){
+                if(info!=null&&(info.getDomain()&NetworkRegistrationInfo.DOMAIN_PS)!=0
+                    &&info.getTransportType()==AccessNetworkConstants.TRANSPORT_TYPE_WWAN){
+                    ps=info;break;
+                }
+            }
+        }catch(Throwable ignored){}
+        boolean psKnown=false,psRegistered=false,psRoaming=false;
+        String plmn=null;
+        if(ps!=null)try{
+            psRegistered=ps.isRegistered();psKnown=true;psRat=ps.getAccessNetworkTechnology();
+            nriNr=nrValue(readGetter(nriGetter,ps));psRoaming=ps.isRoaming();
+            if(psRegistered&&psRat==TelephonyManager.NETWORK_TYPE_NR){
+                CellIdentity identity=ps.getCellIdentity();
+                if(identity instanceof CellIdentityNr){
+                    CellIdentityNr nr=(CellIdentityNr)identity;
+                    regBand=N78Policy.band(nr.getBands(),nr.getNrarfcn(),0);regAt=now;
+                }
+            }
+            plmn=ps.getRegisteredPlmn();
+        }catch(Throwable ignored){}
+        // If two explicit reports disagree, refuse the connected inference.
+        nrState=nriNr>=0?nriNr:ssNr;
+        if(nriNr>=0&&ssNr>=0&&nriNr!=ssNr)nrState=0;
+        nrLink=N78Policy.link(psKnown,psRegistered,psRat,nrState);
+        serviceAt=now;
+        if(nrLink==N78Policy.NR_DOWN){recordLoss();}
+        else if(nrRange==1||nrRange==2){
+            // A fresh below-3-GHz range contradicts older 3.5-GHz evidence.
+            if(physical==N78Policy.MATCH){physical=N78Policy.UNKNOWN;physicalAt=-1;}
+            if(cell==N78Policy.MATCH){cell=N78Policy.UNKNOWN;cellAt=-1;}
+            if(regBand==N78Policy.MATCH){regBand=N78Policy.UNKNOWN;regAt=-1;}
+        }
         homeFree=false;
         if(allowFreeRange)try{
-            homeFree=pinned!=null&&!service.getRoaming()&&service.getState()==ServiceState.STATE_IN_SERVICE
-                &&"20815".equals(pinned.getSimOperator())&&"20815".equals(service.getOperatorNumeric())
+            if(plmn==null||plmn.isEmpty())plmn=service.getOperatorNumeric();
+            boolean inService=psKnown?psRegistered:service.getState()==ServiceState.STATE_IN_SERVICE;
+            homeFree=pinned!=null&&!psRoaming&&!service.getRoaming()&&inService
+                &&"20815".equals(pinned.getSimOperator())&&"20815".equals(plmn)
                 &&"fr".equalsIgnoreCase(pinned.getNetworkCountryIso());
         }catch(Throwable ignored){}
-        freeHigh=N78Policy.freeHigh(allowFreeRange,homeFree,nrState,nrRange);
-        rangeAt=freeHigh?SystemClock.elapsedRealtime():-1;
-        String snapshot="ServiceState : NR_STATE="+nrState+" NR_RANGE="+nrRange+" Free France="+homeFree+" ; repli="+allowFreeRange;
+        highAllowed=nrLink!=N78Policy.NR_DOWN&&N78Policy.rangeHigh(allowFreeRange,homeFree,nrRange);
+        String snapshot="ServiceState : SS_NR="+ssNr+" NRI_NR="+nriNr+" PS_RAT="+psRat+
+            " NR_RANGE="+nrRange+" NR_LINK="+nrLink+" Free France="+homeFree+" ; repli="+allowFreeRange;
         if(!snapshot.equals(lastService)){lastService=snapshot;log(snapshot);}
     }
     private final class Physical extends TelephonyCallback implements TelephonyCallback.PhysicalChannelConfigListener{
@@ -158,7 +228,7 @@ final class N78Monitor {
             guard("PCC",()->{
                 if(channels!=this)return;
                 boolean nr=false,unknown=false,ambiguous=false,match=false;
-                if(list==null||list.isEmpty()){physical=N78Policy.UNKNOWN;physicalAt=-1;cell=N78Policy.UNKNOWN;cellAt=-1;evaluate("PCC vide");return;}
+                if(list==null||list.isEmpty()){physical=N78Policy.ABSENT;physicalNr=false;physicalAt=SystemClock.elapsedRealtime();evaluate("PCC vide (non concluant)");return;}
                 for(PhysicalChannelConfig p:list){
                     if(p==null||p.getNetworkType()!=TelephonyManager.NETWORK_TYPE_NR||!N78Policy.serving(p.getConnectionStatus()))continue;
                     nr=true;
@@ -166,8 +236,9 @@ final class N78Monitor {
                     match|=result==N78Policy.MATCH;unknown|=result==N78Policy.UNKNOWN;ambiguous|=result==N78Policy.AMBIGUOUS;
                 }
                 physical=match?N78Policy.MATCH:!nr?N78Policy.ABSENT:unknown?N78Policy.UNKNOWN:ambiguous?N78Policy.AMBIGUOUS:N78Policy.OTHER;
-                physicalAt=SystemClock.elapsedRealtime();
-                if(physical==N78Policy.ABSENT||physical==N78Policy.OTHER){cell=N78Policy.UNKNOWN;cellAt=-1;clearRange();}
+                physicalNr=nr;physicalAt=SystemClock.elapsedRealtime();
+                // Do not erase an independent ServiceState NR-connected report on a partial PCC.
+                if(physical==N78Policy.OTHER){cell=N78Policy.UNKNOWN;cellAt=-1;}
                 evaluate("PCC");
             });
         }
@@ -190,28 +261,32 @@ final class N78Monitor {
                 }
                 cell=match?N78Policy.MATCH:!nr?N78Policy.ABSENT:unknown?N78Policy.UNKNOWN:ambiguous?N78Policy.AMBIGUOUS:N78Policy.OTHER;
                 cellAt=match?matchStamp:stamp;
-                if(cell==N78Policy.OTHER)clearRange();
+                // A fresh explicit other band is handled by decision(), not by mutating other sources.
                 evaluate("CellInfo");
             });
         }
     }
     private void evaluate(String why){
         long now=SystemClock.elapsedRealtime();
-        if(!N78Policy.fresh(now,physicalAt,N78Policy.PHYSICAL_MAX_AGE_MS)){physical=N78Policy.UNKNOWN;physicalAt=-1;}
+        if(!N78Policy.fresh(now,physicalAt,N78Policy.PHYSICAL_MAX_AGE_MS)){physical=N78Policy.UNKNOWN;physicalAt=-1;physicalNr=false;}
         if(!N78Policy.fresh(now,cellAt,N78Policy.CELL_MAX_AGE_MS)){cell=N78Policy.UNKNOWN;cellAt=-1;}
-        if(!N78Policy.fresh(now,rangeAt,N78Policy.RANGE_MAX_AGE_MS))clearRange();
-        int decision=stopped?N78Policy.NORMAL:N78Policy.decision(eligible,connected,now,physical,physicalAt,cell,cellAt,freeHigh,rangeAt);
+        if(!N78Policy.fresh(now,serviceAt,N78Policy.RANGE_MAX_AGE_MS))clearService();
+        int decision=stopped?N78Policy.NORMAL:N78Policy.decision(eligible,connected,now,
+            physical,physicalAt,physicalNr,cell,cellAt,regBand,regAt,nrLink,nrRange,highAllowed,serviceAt,lossAt);
         boolean next=decision!=N78Policy.NORMAL;
         setActive(next);
-        String proof=decision==N78Policy.CONFIRMED?"confirmée":decision==N78Policy.INFERRED?"déduite Free HIGH":"non confirmée";
-        String msg="n78="+next+" ; preuve="+proof+" ; data="+connected+" ; SIM unique="+eligible+" ; PCC="+N78Policy.label(physical)+" ; CellInfo="+N78Policy.label(cell)+" ; NR_STATE="+nrState+" ; NR_RANGE="+nrRange;
+        String proof=next?(N78Policy.inferred(decision)?"déduite":"confirmée"):"non confirmée";
+        String msg="n78="+next+" ; source="+N78Policy.source(decision)+" ; preuve="+proof+
+            " ; data="+connected+" ; SIM unique="+eligible+" ; PCC="+N78Policy.label(physical)+
+            " ; CellInfo="+N78Policy.label(cell)+" ; NR_STATE="+nrState+" ; NR_RANGE="+nrRange+
+            " ; NR_LINK="+nrLink+" ; DISPLAY="+displayRat+"/"+displayOverride;
         if(!msg.equals(lastLog)){lastLog=msg;log(msg+" ; "+why);}
-        // One expiration at a time; no polling and no modem refresh.
+        // A single expiration runnable, no periodic calls. Display events never renew evidence.
         main.removeCallbacks(expiry);
         long deadline=Long.MAX_VALUE;
         if(physicalAt>=0)deadline=Math.min(deadline,physicalAt+N78Policy.PHYSICAL_MAX_AGE_MS);
         if(cellAt>=0)deadline=Math.min(deadline,cellAt+N78Policy.CELL_MAX_AGE_MS);
-        if(rangeAt>=0)deadline=Math.min(deadline,rangeAt+N78Policy.RANGE_MAX_AGE_MS);
+        if(serviceAt>=0)deadline=Math.min(deadline,serviceAt+N78Policy.RANGE_MAX_AGE_MS);
         if(deadline!=Long.MAX_VALUE&&!stopped)main.postDelayed(expiry,Math.max(1,deadline-now));
     }
     private void setActive(boolean next){
