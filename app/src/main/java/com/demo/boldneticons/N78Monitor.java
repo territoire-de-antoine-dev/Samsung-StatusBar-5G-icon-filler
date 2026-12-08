@@ -92,10 +92,10 @@ final class N78Monitor {
         @Override public void onDataConnectionStateChanged(int connection,int networkType){
             guard("data",()->{
                 if(state!=this)return;
-                connected=connection==TelephonyManager.DATA_CONNECTED;
-                if(!connected)clearEvidence();
                 // Do not require NR as the data RAT: LTE is valid for NSA.
-                if(networkType!=TelephonyManager.NETWORK_TYPE_LTE&&networkType!=TelephonyManager.NETWORK_TYPE_NR&&networkType!=TelephonyManager.NETWORK_TYPE_UNKNOWN)clearEvidence();
+                // Keep the connection gate closed for legacy RATs even if an old NR callback follows.
+                connected=connection==TelephonyManager.DATA_CONNECTED&&N78Policy.dataRatEligible(networkType);
+                if(!connected)clearEvidence();
                 evaluate("data");
             });
         }

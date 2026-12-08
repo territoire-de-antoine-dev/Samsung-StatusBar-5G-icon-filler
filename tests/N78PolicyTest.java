@@ -14,6 +14,7 @@ public final class N78PolicyTest {
         check(band(new int[]{78},155000,0)==UNKNOWN,"contradiction");
         check(band(new int[]{0},0,0)==UNKNOWN,"Samsung zeros");
         check(serving(1)&&serving(2)&&!serving(0)&&!serving(2147483647),"NSA secondary only");
+        check(dataRatEligible(13)&&dataRatEligible(19)&&dataRatEligible(20)&&dataRatEligible(0)&&!dataRatEligible(15),"eligible data RATs");
         check(active(true,true,now,MATCH,now,UNKNOWN,-1),"physical NSA/SA");
         check(active(true,true,now,UNKNOWN,now,MATCH,now-1000),"fresh secondary fallback");
         check(!active(true,true,now,ABSENT,now,MATCH,now-1000),"explicit loss");

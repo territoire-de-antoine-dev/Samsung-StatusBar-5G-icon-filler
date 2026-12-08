@@ -6,6 +6,8 @@ final class N78Policy {
     static final long CELL_MAX_AGE_MS=30000L;
     static final long PHYSICAL_MAX_AGE_MS=120000L;
     static boolean serving(int status){return status==1||status==2;}
+    // Android network types: UNKNOWN=0, LTE=13, LTE_CA=19, NR=20.
+    static boolean dataRatEligible(int rat){return rat==0||rat==13||rat==19||rat==20;}
     static boolean validChannel(int n){return n>0&&n<=3279165;}
     static boolean inN78(int n){return n>=620000&&n<=653333;}
     static boolean inN78Frequency(int khz){return khz>=3300000&&khz<=3800000;}
