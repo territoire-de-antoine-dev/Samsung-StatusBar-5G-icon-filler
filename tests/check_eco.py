@@ -59,4 +59,5 @@ assert 'state.monitor.isN78Active()' in drawable
 assert 'invalidateOlder(now)' in radio
 assert 'N78Policy.deadline(' in radio
 assert 'freeRangeFallback=new CheckBox' not in ui
+assert 'Bitmap stock=' not in src  # prevent collision with boolean stock in applyIfReady
 print("4.9.7 legacy geometry, stale drawable and handover guards passed")

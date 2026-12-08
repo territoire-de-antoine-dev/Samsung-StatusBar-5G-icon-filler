@@ -251,8 +251,8 @@ public final class Hook implements IXposedHookInitPackageResources, IXposedHookL
                         centered++;
                     }else{
                         // With traffic arrows visible, keep their original slot unmodified.
-                        Bitmap stock=IconCatalog.render(original,w,h);
-                        Rect slot=visibleBounds(stock);stock.recycle();
+                        Bitmap stockSlotBitmap=IconCatalog.render(original,w,h);
+                        Rect slot=visibleBounds(stockSlotBitmap);stockSlotBitmap.recycle();
                         if(slot.isEmpty())continue;
                         String fitKey=renderKey+":stock:"+w+":"+h+":"+slot.flattenToString()+":"+reserve;
                         image=fittedCache.get(fitKey);
