@@ -62,7 +62,8 @@ public final class Hook implements IXposedHookInitPackageResources, IXposedHookL
             String carrier = RegionalProfiles.supported(config.getString("carrier","original"));
             hideArrows=config.getBoolean("hideArrows",false);
             ecoMode=config.getBoolean("ecoMode",true);
-            boolean forceAdvanced=config.getBoolean("forceAdvanced",false);
+            boolean smartRequested=config.getBoolean("smartN78",false);
+            boolean forceAdvanced=!smartRequested&&config.getBoolean("forceAdvanced",false);
             boolean reserve=!hideArrows&&config.getBoolean("reserve",true);
             if("original".equals(carrier)&&!hideArrows)return;
             XResources r = systemResources;
@@ -115,6 +116,29 @@ public final class Hook implements IXposedHookInitPackageResources, IXposedHookL
                 sourceByGroup.put(group,source);
                 selectedByGroup.put(group,dst);
             }
+            // The chosen advanced glyph is snapshotted before replacing any resources.
+            // No vendor controller or hidden method is guessed.
+            Bitmap advancedRaw=null;
+            boolean advancedColor=false;
+            N78Monitor radio=null;
+            if(smartRequested&&android.os.Build.VERSION.SDK_INT>=31&&! "original".equals(carrier)){
+                String high=selectedByGroup.get("5g_adv"),normal=selectedByGroup.get("5g");
+                if(high!=null&&normal!=null)try{
+                    Drawable art=TmoPack.owns(high)?TmoGlyph.create(r,high):FreePack.owns(high)?FreeGlyph.create(r,high,reserve):r.getDrawable(IconCatalog.id(r,high),null);
+                    int aw=art.getIntrinsicWidth(),ah=art.getIntrinsicHeight();
+                    if(aw>0&&ah>0&&aw<=512&&ah<=512){
+                        advancedRaw=IconCatalog.render(art,aw*2,ah*2);
+                        if(visibleBounds(advancedRaw).isEmpty())advancedRaw=null;
+                    }
+                    if(advancedRaw!=null){radio=new N78Monitor(context);advancedColor=TmoPack.colored(high);}
+                }catch(Throwable failure){advancedRaw=null;XposedBridge.log("[SexyN78] Préparation indisponible : "+failure.getClass().getSimpleName());}
+                if(radio==null)XposedBridge.log("[SexyN78] Mode inactif : deux glyphes valides requis");
+            }
+            final N78Monitor monitor=radio;
+            final boolean smart=monitor!=null;
+            final Rect advancedInk=advancedRaw==null?null:visibleBounds(advancedRaw);
+            java.util.Map<Integer,Bitmap> advancedById=new java.util.HashMap<>();
+            java.util.Map<String,Bitmap> advancedFits=new java.util.HashMap<>();
             ArrayList<Integer> ids = new ArrayList<>();
             ArrayList<Bitmap> images = new ArrayList<>();
             java.util.Set<Bitmap> coloredImages=java.util.Collections.newSetFromMap(new java.util.IdentityHashMap<Bitmap,Boolean>());
@@ -174,16 +198,20 @@ public final class Hook implements IXposedHookInitPackageResources, IXposedHookL
                     }
                     if(!StatusIconPolicy.standaloneData(src)||!IconCatalog.usable(src))continue;
                     String group=IconCatalog.group(src);
-                    String targetGroup=forceAdvanced&&!RegionalProfiles.singapore(carrier)&&group.equals("5g")?"5g_adv":group;
-                    String dst=selectedByGroup.get(targetGroup);if(dst==null)continue;
-                    String source=sourceByGroup.get(targetGroup);
+                    boolean dynamic=smart&&N78Policy.targetGroup(group);
+                    String targetGroup=dynamic&&"5g_adv".equals(group)?"5g":forceAdvanced&&!RegionalProfiles.singapore(carrier)&&group.equals("5g")?"5g_adv":group;
+                    String dst=selectedByGroup.get(targetGroup);
+                    boolean stock=dst==null;
+                    if(stock&&!dynamic)continue;
+                    if(stock)dst=src;
+                    String source=stock?"original":sourceByGroup.get(targetGroup);
                     boolean tmo=TmoPack.carrier(source);
                     boolean fan=FreePack.CARRIER.equals(source)||tmo;
                     // Keep stock signal/roaming separate. Recenter data labels when arrows are hidden.
                     // Reuse a single rendered bitmap per selected drawing and geometry.
                     int targetId=fan?0:resourceId(r,resourceIds,dst);
                     if(!fan&&targetId==0)continue;
-                    if(!fan&&targetId==from&&!hideArrows)continue;
+                    if(!fan&&targetId==from&&!hideArrows&&!dynamic)continue;
                     String renderKey=fan?"fan:"+dst:"native:"+targetId;
                     Bitmap nativeImage=rendered.get(renderKey);
                     if(nativeImage==null){
@@ -202,7 +230,10 @@ public final class Hook implements IXposedHookInitPackageResources, IXposedHookL
                     if(ink==null){ink=visibleBounds(nativeImage);inkBounds.put(nativeImage,ink);}
                     if(ink.isEmpty())continue;
                     Bitmap image;
-                    if(hideArrows){
+                    if(stock){
+                        // A missing user selection must preserve the native fallback geometry.
+                        image=deviceBitmap(nativeImage,ss,densityDpi,deviceBitmaps);
+                    }else if(hideArrows){
                         // Do not shrink into the original tiny, top-aligned RAT ink rectangle.
                         // Preserve the canvas height and center the glyph in it. Intrinsic width
                         // may grow only for this standalone data label; never for roaming/signal.
@@ -228,12 +259,32 @@ public final class Hook implements IXposedHookInitPackageResources, IXposedHookL
                         }
                     }
                     if(tmo&&TmoPack.colored(dst))coloredImages.add(image);
+                    if(dynamic&&advancedRaw!=null){
+                        int dw=image.getWidth(),dh=image.getHeight();
+                        Rect slot;
+                        if(hideArrows){
+                            int height=Math.max(1,Math.min(dh,labelHeight));
+                            int padding=Math.min(labelPadding,Math.max(0,(dw-1)/2));
+                            slot=new Rect(padding,(dh-height)/2,dw-padding,(dh-height)/2+height);
+                        }else slot=visibleBounds(image);
+                        if(!slot.isEmpty()){
+                            String key=dw+":"+dh+":"+slot.flattenToString();
+                            Bitmap alt=advancedFits.get(key);
+                            if(alt==null){
+                                alt=fitStock(advancedRaw,advancedInk,dw,dh,slot,false);
+                                alt.setDensity(densityDpi);advancedFits.put(key,alt);
+                            }
+                            advancedById.put(from,alt);
+                        }
+                    }
                     replaced.add(from);ids.add(from);images.add(image);
                 } catch(Throwable t) {skipped++;if(skipped<=3)XposedBridge.log(TAG+"Skipped "+src+": "+t);}
             }
             // One loader and one configured ConstantState per unique final bitmap.
             // Fresh mutated drawable instances preserve independent tint/alpha per view.
             java.util.IdentityHashMap<Bitmap,XResources.DrawableLoader> loaders=new java.util.IdentityHashMap<>();
+            java.util.IdentityHashMap<Bitmap,Drawable.ConstantState> alternateStates=new java.util.IdentityHashMap<>();
+            int dynamicCount=0;
             for(int i=0;i<ids.size();i++){
                 Bitmap image=images.get(i);
                 XResources.DrawableLoader loader=loaders.get(image);
@@ -251,19 +302,37 @@ public final class Hook implements IXposedHookInitPackageResources, IXposedHookL
                     };
                     loaders.put(image,loader);
                 }
+                Bitmap alternate=advancedById.get(ids.get(i));
+                if(alternate!=null&&monitor!=null)try{
+                    Drawable.ConstantState high=alternateStates.get(alternate);
+                    if(high==null){high=bitmapState(r,alternate,advancedColor);alternateStates.put(alternate,high);}
+                    Drawable.ConstantState low=bitmapState(r,image,coloredImages.contains(image));
+                    if(high!=null&&low!=null){
+                        final N78Drawable.State state=new N78Drawable.State(r,low,high,monitor);
+                        r.setReplacement(ids.get(i),new XResources.DrawableLoader(){
+                            @Override public Drawable newDrawable(XResources res,int id){return state.newDrawable(res).mutate();}
+                        });
+                        dynamicCount++;continue;
+                    }
+                }catch(Throwable t){XposedBridge.log("[SexyN78] Ressource non compatible ; état normal conservé");}
                 r.setReplacement(ids.get(i),loader);
             }
             for(java.util.Map.Entry<Integer,Drawable.ConstantState> e:nativeSignals.entrySet()){
                 final Drawable.ConstantState state=e.getValue();
                 r.setReplacement(e.getKey(),new XResources.DrawableLoader(){@Override public Drawable newDrawable(XResources res,int id){return state.newDrawable(res).mutate();}});
             }
+            if(dynamicCount>0){XposedBridge.log("[SexyN78] "+dynamicCount+" ressources RAT à deux états");monitor.start();}
             int layouts=hideArrows?installArrowLayouts(r,centered>0):0;
             boolean visibilityHook=!ecoMode&&hideArrows&&!arrowViewIds.isEmpty()&&installActivityViewHook();
             long retained=0;
             for(Bitmap image:loaders.keySet())retained+=image.getAllocationByteCount();
-            XposedBridge.log(TAG+"4.8.1 "+(ecoMode?"eco":"compat")+"; replacements="+ids.size()+"; arrow resources="+arrows+"; arrow view ids="+arrowViewIds.size()+"; unique final bitmaps="+loaders.size()+"; bitmap bytes="+retained+"; layouts="+layouts+"; skipped="+skipped+"; CHN signals="+nativeSignals.size()+"; global view hooks="+(visibilityHook?"visibility only":"disabled")+"; centered labels="+centered+"; protected roaming=true");
+            XposedBridge.log(TAG+"4.9 "+(ecoMode?"eco":"compat")+"; replacements="+ids.size()+"; arrow resources="+arrows+"; arrow view ids="+arrowViewIds.size()+"; unique final bitmaps="+loaders.size()+"; bitmap bytes="+retained+"; layouts="+layouts+"; skipped="+skipped+"; CHN signals="+nativeSignals.size()+"; global view hooks="+(visibilityHook?"visibility only":"disabled")+"; centered labels="+centered+"; protected roaming=true");
         } catch(Throwable t) {XposedBridge.log(TAG+"Stock fallback: "+t);}
         finally{context=null;systemResources=null;}
+    }
+    private static Drawable.ConstantState bitmapState(Resources r,Bitmap image,boolean color){
+        if(color)return TmoGlyph.colorState(r,image);
+        BitmapDrawable d=new BitmapDrawable(r,image);d.setFilterBitmap(true);d.setAntiAlias(true);return d.getConstantState();
     }
     private static int resourceId(Resources r,java.util.Map<String,Integer> cache,String name){
         if(name==null||name.isEmpty())return 0;

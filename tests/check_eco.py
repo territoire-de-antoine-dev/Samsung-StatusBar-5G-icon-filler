@@ -10,7 +10,7 @@ assert 'parent.getOrientation()!=android.widget.LinearLayout.HORIZONTAL' in src
 assert 'lp.weight!=0f||lp.width<=0' in src
 assert 'if(centerLabels)for(int typeId:typeViewIds)' in src
 assert 'DataIconGeometry.centered(w,h,ink.width(),ink.height()' in src
-assert 'if(!fan&&targetId==from&&!hideArrows)continue;' in src
+assert 'if(!fan&&targetId==from&&!hideArrows&&!dynamic)continue;' in src
 assert 'installSizeHook' not in src and 'wideIcons' not in src
 assert 'config.getBoolean("ecoMode",true)' in src
 assert '!p.getBoolean("compatibility46",false)' in provider
@@ -33,4 +33,12 @@ assert 'Bitmap.createBitmap(w,h,Bitmap.Config.ARGB_8888)' in src
 assert 'v.setScaleX(0f);v.setScaleY(0f)' in src
 assert 'v instanceof android.widget.ImageView' in src
 assert 'if("roaming".equals(group))continue;' in src
-print("4.8 static geometry and ultra-eco regression guards passed")
+radio=Path("app/src/main/java/com/demo/boldneticons/N78Monitor.java").read_text()
+assert 'requestCellInfoUpdate(' not in radio and 'getAllCellInfo(' not in radio
+assert 'postDelayed(expiry,' in radio and 'removeCallbacks(expiry)' in radio
+assert 'registerTelephonyCallback' in radio and 'unregisterTelephonyCallback' in radio
+assert 'list.size()==1' in radio
+assert 'boolean smartRequested=config.getBoolean("smartN78",false)' in src
+assert 'boolean forceAdvanced=!smartRequested' in src
+assert 'new N78Drawable.State' in src
+print("4.9 static geometry and event-only radio source guards passed")
