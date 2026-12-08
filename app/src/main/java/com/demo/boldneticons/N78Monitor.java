@@ -102,7 +102,9 @@ final class N78Monitor {
     }
     /** Invalidate older positives permanently. Their expiry must not revive UC. */
     private void invalidateOlder(long at){
-        lossAt=Math.max(lossAt,at);
+        // Clear all existing samples through this event. Permit the new sample
+        // itself at this timestamp; never move a previous true disconnect backwards.
+        lossAt=Math.max(lossAt,at-1);
         if(physicalAt<=at){physical=N78Policy.UNKNOWN;physicalNr=false;physicalHigh=false;physicalAt=-1;}
         if(cellAt<=at){cell=N78Policy.UNKNOWN;cellAt=-1;}
         if(regAt<=at){regBand=N78Policy.UNKNOWN;regAt=-1;}
@@ -278,9 +280,8 @@ final class N78Monitor {
                 String summary=nr?details.toString():"aucune NR servante rapportée";
                 if(!summary.equals(lastPccDetails)){lastPccDetails=summary;log("PCC brut (sans identifiant) : "+summary);}
                 physicalNr=nr;physicalAt=now;
-                // A fresh direct n78 sample from the new PCC can recover immediately,
-                // but an ambiguous new HIGH must await a new service observation.
-                if(changed&&match)lossAt=Math.min(lossAt,now-1);
+                // The new PCC is eligible at its own timestamp; the previous
+                // service sample was cleared, so ambiguous HIGH needs a new one.
                 evaluate("PCC");
             });
         }
