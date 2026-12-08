@@ -11,10 +11,11 @@ public final class DataIconGeometryTest {
             DataIconGeometry x=DataIconGeometry.centered(w,h,iw,30,36,2,126);
             if(x.width<w||x.height!=h||x.left<0||x.top<0||x.left+x.inkWidth>x.width||x.top+x.inkHeight>x.height||Math.abs(2*x.top+x.inkHeight-h)>1)throw new AssertionError("bounds");
         }
-        int common=DataIconGeometry.commonWidth(30,48,42,30,87,30,36,2,126);
-        DataIconGeometry low=DataIconGeometry.centered(common,48,42,30,36,2,common);
-        DataIconGeometry high=DataIconGeometry.centered(common,48,87,30,36,2,common);
-        if(common!=108||low.width!=high.width||low.inkHeight!=36||high.inkHeight!=36||low.top!=high.top)throw new AssertionError("5G / UC pair geometry");
+        // Independent legacy slots: the 5G icon must not inherit the UC width.
+        DataIconGeometry normal=DataIconGeometry.centered(30,48,42,30,36,2,126);
+        DataIconGeometry advanced=DataIconGeometry.centered(30,48,87,30,36,2,126);
+        if(normal.width!=54||advanced.width!=108||normal.inkHeight!=36||advanced.inkHeight!=36||normal.top!=advanced.top)
+            throw new AssertionError("independent legacy geometry");
         System.out.println("Data label geometry tests passed");
     }
 }

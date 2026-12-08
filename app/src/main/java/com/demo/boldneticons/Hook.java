@@ -233,21 +233,8 @@ public final class Hook implements IXposedHookInitPackageResources, IXposedHookL
                     if(ink==null){ink=visibleBounds(nativeImage);inkBounds.put(nativeImage,ink);}
                     if(ink.isEmpty())continue;
                     Bitmap image;
-                    if(dynamic&&hideArrows&&advancedRaw!=null&&!advancedInk.isEmpty()){
-                        // Both states reserve the widest required canvas once, avoiding
-                        // compression of UC/UW into the normal 5G label width.
-                        int common=DataIconGeometry.commonWidth(w,h,ink.width(),ink.height(),advancedInk.width(),advancedInk.height(),labelHeight,labelPadding,labelMaxWidth);
-                        DataIconGeometry geometry=DataIconGeometry.centered(common,h,ink.width(),ink.height(),labelHeight,labelPadding,common);
-                        String fitKey=renderKey+":pair:"+geometry.width+":"+geometry.height+":"+geometry.inkWidth+":"+geometry.inkHeight;
-                        image=fittedCache.get(fitKey);
-                        if(image==null){
-                            image=Bitmap.createBitmap(geometry.width,geometry.height,Bitmap.Config.ARGB_8888);
-                            new Canvas(image).drawBitmap(nativeImage,ink,new Rect(geometry.left,geometry.top,geometry.left+geometry.inkWidth,geometry.top+geometry.inkHeight),new Paint(Paint.ANTI_ALIAS_FLAG|Paint.FILTER_BITMAP_FLAG));
-                            image.setDensity(densityDpi);fittedCache.put(fitKey,image);
-                        }
-                        centered++;
-                    }else if(stock){
-                        // A missing user selection must preserve the native fallback geometry.
+                    if(stock){
+                        // A missing user selection must preserve native fallback geometry.
                         image=deviceBitmap(nativeImage,ss,densityDpi,deviceBitmaps);
                     }else if(hideArrows){
                         // Do not shrink into the original tiny, top-aligned RAT ink rectangle.
@@ -264,8 +251,8 @@ public final class Hook implements IXposedHookInitPackageResources, IXposedHookL
                         centered++;
                     }else{
                         // With traffic arrows visible, keep their original slot unmodified.
-                        Bitmap stockBitmap=IconCatalog.render(original,w,h);
-                        Rect slot=visibleBounds(stockBitmap);stockBitmap.recycle();
+                        Bitmap stock=IconCatalog.render(original,w,h);
+                        Rect slot=visibleBounds(stock);stock.recycle();
                         if(slot.isEmpty())continue;
                         String fitKey=renderKey+":stock:"+w+":"+h+":"+slot.flattenToString()+":"+reserve;
                         image=fittedCache.get(fitKey);
@@ -275,23 +262,32 @@ public final class Hook implements IXposedHookInitPackageResources, IXposedHookL
                         }
                     }
                     if(tmo&&TmoPack.colored(dst))coloredImages.add(image);
-                    if(dynamic&&advancedRaw!=null){
-                        int dw=image.getWidth(),dh=image.getHeight();
-                        Rect slot;
+                    if(dynamic&&advancedRaw!=null&&!advancedInk.isEmpty()){
+                        // Use the exact 4.8.1 sizing independently for the second artwork.
+                        // Never expand or compress the ordinary glyph to fit its alternative.
+                        Bitmap alt=null;
                         if(hideArrows){
-                            int height=Math.max(1,Math.min(dh,labelHeight));
-                            int padding=Math.min(labelPadding,Math.max(0,(dw-1)/2));
-                            slot=new Rect(padding,(dh-height)/2,dw-padding,(dh-height)/2+height);
-                        }else slot=visibleBounds(image);
-                        if(!slot.isEmpty()){
-                            String key=dw+":"+dh+":"+slot.flattenToString();
-                            Bitmap alt=advancedFits.get(key);
+                            DataIconGeometry geo=DataIconGeometry.centered(w,h,advancedInk.width(),advancedInk.height(),labelHeight,labelPadding,labelMaxWidth);
+                            String key="center:"+geo.width+":"+geo.height+":"+geo.inkWidth+":"+geo.inkHeight;
+                            alt=advancedFits.get(key);
                             if(alt==null){
-                                alt=fitStock(advancedRaw,advancedInk,dw,dh,slot,false);
+                                alt=Bitmap.createBitmap(geo.width,geo.height,Bitmap.Config.ARGB_8888);
+                                new Canvas(alt).drawBitmap(advancedRaw,advancedInk,new Rect(geo.left,geo.top,geo.left+geo.inkWidth,geo.top+geo.inkHeight),new Paint(Paint.ANTI_ALIAS_FLAG|Paint.FILTER_BITMAP_FLAG));
                                 alt.setDensity(densityDpi);advancedFits.put(key,alt);
                             }
-                            advancedById.put(from,alt);
+                        }else{
+                            Bitmap stockBitmap=IconCatalog.render(original,w,h);
+                            Rect slot=visibleBounds(stockBitmap);stockBitmap.recycle();
+                            if(!slot.isEmpty()){
+                                String key="stock:"+w+":"+h+":"+slot.flattenToString()+":"+reserve;
+                                alt=advancedFits.get(key);
+                                if(alt==null){
+                                    alt=fitStock(advancedRaw,advancedInk,w,h,slot,reserve);
+                                    alt.setDensity(densityDpi);advancedFits.put(key,alt);
+                                }
+                            }
                         }
+                        if(alt!=null)advancedById.put(from,alt);
                     }
                     replaced.add(from);ids.add(from);images.add(image);
                 } catch(Throwable t) {skipped++;if(skipped<=3)XposedBridge.log(TAG+"Skipped "+src+": "+t);}
@@ -342,7 +338,7 @@ public final class Hook implements IXposedHookInitPackageResources, IXposedHookL
             boolean visibilityHook=!ecoMode&&hideArrows&&!arrowViewIds.isEmpty()&&installActivityViewHook();
             long retained=0;
             for(Bitmap image:loaders.keySet())retained+=image.getAllocationByteCount();
-            XposedBridge.log(TAG+"4.9.5 "+(ecoMode?"eco":"compat")+"; replacements="+ids.size()+"; arrow resources="+arrows+"; arrow view ids="+arrowViewIds.size()+"; unique final bitmaps="+loaders.size()+"; bitmap bytes="+retained+"; layouts="+layouts+"; skipped="+skipped+"; CHN signals="+nativeSignals.size()+"; global view hooks="+(visibilityHook?"visibility only":"disabled")+"; centered labels="+centered+"; protected roaming=true");
+            XposedBridge.log(TAG+"4.9.6 "+(ecoMode?"eco":"compat")+"; replacements="+ids.size()+"; arrow resources="+arrows+"; arrow view ids="+arrowViewIds.size()+"; unique final bitmaps="+loaders.size()+"; bitmap bytes="+retained+"; layouts="+layouts+"; skipped="+skipped+"; CHN signals="+nativeSignals.size()+"; global view hooks="+(visibilityHook?"visibility only":"disabled")+"; centered labels="+centered+"; protected roaming=true; geometry=4.8.1");
         } catch(Throwable t) {XposedBridge.log(TAG+"Stock fallback: "+t);}
         finally{context=null;systemResources=null;}
     }

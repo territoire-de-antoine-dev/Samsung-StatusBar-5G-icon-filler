@@ -305,8 +305,14 @@ final class N78Monitor {
         if(active==next)return;active=next;
         ArrayList<Drawable> targets;
         synchronized(views){targets=new ArrayList<>(views.keySet());}
-        for(Drawable d:targets)if(d!=null)try{d.invalidateSelf();}catch(Throwable ignored){}
-        log("Rendu : "+(next?"avancé":"normal")+" ; "+targets.size()+" drawables vivants");
+        int swapped=0;
+        for(Drawable d:targets)if(d instanceof N78Drawable)try{
+            if(((N78Drawable)d).refresh(next)){
+                swapped++;
+                synchronized(views){views.remove(d);}
+            }
+        }catch(Throwable ignored){}
+        log("Rendu : "+(next?"avancé":"normal")+" ; "+targets.size()+" drawables vivants ; "+swapped+" vues actualisées (géométrie 4.8.1)");
     }
     void renderFailure(){main.post(()->stop("drawable incompatible"));}
     private void guard(String source,Runnable work){

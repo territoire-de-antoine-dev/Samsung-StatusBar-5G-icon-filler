@@ -44,9 +44,15 @@ assert 'new N78Drawable.State' in src
 assert 'DisplayInfoListener' in radio and 'getNetworkRegistrationInfoList()' in radio
 assert 'recordLoss()' in radio and 'setAccessible(' not in radio
 assert 'getServiceState()' not in radio
-assert 'DataIconGeometry.commonWidth(' in src
+assert 'DataIconGeometry.commonWidth(' not in src
+assert 'DataIconGeometry.centered(w,h,advancedInk.width(),advancedInk.height()' in src
+drawable=Path("app/src/main/java/com/demo/boldneticons/N78Drawable.java").read_text()
+assert 'view.getDrawable()==this' in drawable and 'view.setImageDrawable(replacement)' in drawable
+assert 'allocatedAdvanced?advanced:normal' in drawable
+assert '((N78Drawable)d).refresh(next)' in radio
+assert 'geometry=4.8.1' in src
 assert 'new N78Monitor(context,config.getBoolean("freePccRange",false))' in src
 assert 'getter(PhysicalChannelConfig.class,"getFrequencyRange")' in radio
 assert 'physicalHigh=nr&&allHigh&&!other' in radio
 assert 'freeRangeFallback=new CheckBox' not in ui
-print("4.9.5 PCC range and shared geometry guards passed")
+print("4.9.6 legacy independent geometry and event-only radio guards passed")
