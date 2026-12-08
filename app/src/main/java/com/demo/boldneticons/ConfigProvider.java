@@ -34,6 +34,7 @@ public final class ConfigProvider extends ContentProvider {
         b.putBoolean("ecoMode",!p.getBoolean("compatibility46",false));
         b.putBoolean("forceAdvanced",p.getBoolean("forceAdvanced",false));
         b.putBoolean("smartN78",p.getBoolean("smartN78",false));
+        b.putBoolean("freeRangeFallback",p.getBoolean("freeRangeFallback",false));
         for(String group:IconCatalog.GROUPS) b.putString("style_"+group,p.getString("style_"+group,group.equals("5g")?p.getString("normal",""):group.equals("5g_adv")?p.getString("enhanced",""):""));
         for(String group:IconCatalog.GROUPS)b.putString("source_"+group,p.getString("source_"+group,p.getString("carrier","original")));
         return b;

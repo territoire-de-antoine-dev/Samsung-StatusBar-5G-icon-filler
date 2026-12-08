@@ -26,6 +26,17 @@ public final class N78PolicyTest {
         check(!active(true,false,now,MATCH,now,MATCH,now),"data off");
         check(!active(true,true,now,AMBIGUOUS,now,AMBIGUOUS,now),"ambiguous");
         check(targetGroup("lte")&&targetGroup("5g")&&!targetGroup("roaming")&&!targetGroup("hplus"),"RAT-only");
-        System.out.println("N78 policy tests: passed");
+        check(freeHigh(true,true,3,3),"Free NSA high");
+        check(!freeHigh(false,true,3,3)&&!freeHigh(true,false,3,3),"opt-in and home network");
+        check(!freeHigh(true,true,2,3)&&!freeHigh(true,true,3,1)&&!freeHigh(true,true,3,0),"not connected / low / unknown");
+        check(decision(true,true,now,UNKNOWN,now,UNKNOWN,-1,true,now)==INFERRED,"Free high fallback");
+        check(decision(true,true,now,MATCH,now,UNKNOWN,-1,true,now)==CONFIRMED,"exact evidence first");
+        check(decision(true,true,now,ABSENT,now,UNKNOWN,-1,true,now)==NORMAL,"no NR veto");
+        check(decision(true,true,now,OTHER,now,UNKNOWN,-1,true,now)==NORMAL,"other band veto");
+        check(decision(true,true,now,UNKNOWN,now,OTHER,now,true,now)==NORMAL,"other cell veto");
+        check(decision(true,true,now,UNKNOWN,now,UNKNOWN,-1,true,now-RANGE_MAX_AGE_MS)==NORMAL,"expired range");
+        check(decision(false,true,now,UNKNOWN,now,UNKNOWN,-1,true,now)==NORMAL,"multiple SIM");
+        check(decision(true,false,now,UNKNOWN,now,UNKNOWN,-1,true,now)==NORMAL,"disconnected");
+        System.out.println("N78 policy and Free range fallback tests: passed");
     }
 }

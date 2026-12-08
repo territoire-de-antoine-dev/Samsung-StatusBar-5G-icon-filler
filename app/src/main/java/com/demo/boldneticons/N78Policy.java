@@ -3,6 +3,8 @@ package com.demo.boldneticons;
 /** Pure decision policy. A frequency match is not a unique NR band identification. */
 final class N78Policy {
     static final int UNKNOWN=0, OTHER=1, MATCH=2, AMBIGUOUS=3, ABSENT=4;
+    static final int CONFIRMED=1, INFERRED=2, NORMAL=0;
+    static final long RANGE_MAX_AGE_MS=60000L;
     static final long CELL_MAX_AGE_MS=30000L;
     static final long PHYSICAL_MAX_AGE_MS=120000L;
     static boolean serving(int status){return status==1||status==2;}
@@ -31,6 +33,19 @@ final class N78Policy {
             if(physical==OTHER||physical==ABSENT)return false;
         }
         return cell==MATCH&&fresh(now,cellAt,CELL_MAX_AGE_MS);
+    }
+    // Only the French Free home network: NR connected, high frequency range, and
+    // no conflicting explicit band. This is inference, never exact band confirmation.
+    static boolean freeHigh(boolean optedIn,boolean homeFree,int nrState,int range){
+        return optedIn&&homeFree&&nrState==3&&range==3;
+    }
+    static int decision(boolean single,boolean connected,long now,int physical,long physicalAt,int cell,long cellAt,
+                        boolean freeHigh,long rangeAt){
+        if(!single||!connected)return NORMAL;
+        if(active(single,connected,now,physical,physicalAt,cell,cellAt))return CONFIRMED;
+        if(fresh(now,physicalAt,PHYSICAL_MAX_AGE_MS)&&(physical==OTHER||physical==ABSENT))return NORMAL;
+        if(fresh(now,cellAt,CELL_MAX_AGE_MS)&&cell==OTHER)return NORMAL;
+        return freeHigh&&fresh(now,rangeAt,RANGE_MAX_AGE_MS)?INFERRED:NORMAL;
     }
     static String label(int state){
         switch(state){case MATCH:return "n78";case OTHER:return "autre bande";case AMBIGUOUS:return "plage compatible mais ambiguë";case ABSENT:return "aucune NR servante";default:return "inconnu";}
