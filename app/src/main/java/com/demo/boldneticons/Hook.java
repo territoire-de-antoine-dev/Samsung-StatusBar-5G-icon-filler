@@ -37,6 +37,9 @@ public final class Hook implements IXposedHookInitPackageResources, IXposedHookL
         synchronized (Hook.class) { if(applied)return; systemResources = p.res; applyIfReady(); }
     }
     @Override public void handleLoadPackage(XC_LoadPackage.LoadPackageParam p) {
+        if(SamsungBandProbe.PACKAGE.equals(p.packageName)&&SamsungBandProbe.PACKAGE.equals(p.processName)){
+            SamsungBandProbe.install(p.classLoader);return;
+        }
         if (!IconCatalog.SYSTEMUI.equals(p.packageName) || !IconCatalog.SYSTEMUI.equals(p.processName)) return;
         attachHook=XposedHelpers.findAndHookMethod(Application.class, "attach", Context.class, new XC_MethodHook() {
             @Override protected void afterHookedMethod(MethodHookParam param) {
@@ -339,7 +342,7 @@ public final class Hook implements IXposedHookInitPackageResources, IXposedHookL
             boolean visibilityHook=!ecoMode&&hideArrows&&!arrowViewIds.isEmpty()&&installActivityViewHook();
             long retained=0;
             for(Bitmap image:loaders.keySet())retained+=image.getAllocationByteCount();
-            XposedBridge.log(TAG+"4.9.3 "+(ecoMode?"eco":"compat")+"; replacements="+ids.size()+"; arrow resources="+arrows+"; arrow view ids="+arrowViewIds.size()+"; unique final bitmaps="+loaders.size()+"; bitmap bytes="+retained+"; layouts="+layouts+"; skipped="+skipped+"; CHN signals="+nativeSignals.size()+"; global view hooks="+(visibilityHook?"visibility only":"disabled")+"; centered labels="+centered+"; protected roaming=true");
+            XposedBridge.log(TAG+"4.9.4 "+(ecoMode?"eco":"compat")+"; replacements="+ids.size()+"; arrow resources="+arrows+"; arrow view ids="+arrowViewIds.size()+"; unique final bitmaps="+loaders.size()+"; bitmap bytes="+retained+"; layouts="+layouts+"; skipped="+skipped+"; CHN signals="+nativeSignals.size()+"; global view hooks="+(visibilityHook?"visibility only":"disabled")+"; centered labels="+centered+"; protected roaming=true");
         } catch(Throwable t) {XposedBridge.log(TAG+"Stock fallback: "+t);}
         finally{context=null;systemResources=null;}
     }

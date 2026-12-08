@@ -31,7 +31,7 @@ final class N78Monitor {
     private boolean stopped,eligible,connected;
     private int sub=-1,physical=N78Policy.UNKNOWN,cell=N78Policy.UNKNOWN;
     private long physicalAt=-1,cellAt=-1;
-    private String lastLog="";
+    private String lastLog="",lastPccDetails="";
     private TelephonyManager base,pinned;
     private SubscriptionManager subscriptions;
     private SubscriptionManager.OnSubscriptionsChangedListener subscriptionListener;
@@ -102,7 +102,7 @@ final class N78Monitor {
         regBand=N78Policy.UNKNOWN;highAllowed=false;
     }
     private void clearRadio(){
-        eligible=false;connected=false;sub=-1;clearEvidence();lossAt=-1;displayRat=displayOverride=-1;lastService="";
+        eligible=false;connected=false;sub=-1;clearEvidence();lossAt=-1;displayRat=displayOverride=-1;lastService="";lastPccDetails="";
         State s=state;Physical p=channels;Cells c=cells;
         Display d=display;
         state=null;channels=null;cells=null;display=null;
@@ -228,14 +228,19 @@ final class N78Monitor {
             guard("PCC",()->{
                 if(channels!=this)return;
                 boolean nr=false,unknown=false,ambiguous=false,match=false;
+                StringBuilder details=new StringBuilder();
                 if(list==null||list.isEmpty()){physical=N78Policy.ABSENT;physicalNr=false;physicalAt=SystemClock.elapsedRealtime();evaluate("PCC vide (non concluant)");return;}
                 for(PhysicalChannelConfig p:list){
                     if(p==null||p.getNetworkType()!=TelephonyManager.NETWORK_TYPE_NR||!N78Policy.serving(p.getConnectionStatus()))continue;
                     nr=true;
-                    int result=N78Policy.band(new int[]{p.getBand()},p.getDownlinkChannelNumber(),p.getDownlinkFrequencyKhz());
+                    int band=p.getBand(),channel=p.getDownlinkChannelNumber(),frequency=p.getDownlinkFrequencyKhz();
+                    if(details.length()<256)details.append("band=").append(band).append(" arfcn=").append(channel).append(" kHz=").append(frequency).append(" ; ");
+                    int result=N78Policy.band(new int[]{band},channel,frequency);
                     match|=result==N78Policy.MATCH;unknown|=result==N78Policy.UNKNOWN;ambiguous|=result==N78Policy.AMBIGUOUS;
                 }
                 physical=match?N78Policy.MATCH:!nr?N78Policy.ABSENT:unknown?N78Policy.UNKNOWN:ambiguous?N78Policy.AMBIGUOUS:N78Policy.OTHER;
+                String summary=nr?details.toString():"aucune NR servante rapportée";
+                if(!summary.equals(lastPccDetails)){lastPccDetails=summary;log("PCC brut (sans identifiant) : "+summary);}
                 physicalNr=nr;physicalAt=SystemClock.elapsedRealtime();
                 // Never retain an earlier direct PCC band when this list omits it.
                 // Do not erase an independent ServiceState NR-connected report on a partial PCC.
