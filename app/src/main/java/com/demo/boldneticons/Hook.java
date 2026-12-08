@@ -117,6 +117,7 @@ public final class Hook implements IXposedHookInitPackageResources, IXposedHookL
             }
             ArrayList<Integer> ids = new ArrayList<>();
             ArrayList<Bitmap> images = new ArrayList<>();
+            java.util.Set<Bitmap> coloredImages=java.util.Collections.newSetFromMap(new java.util.IdentityHashMap<Bitmap,Boolean>());
             java.util.HashSet<Integer> replaced=new java.util.HashSet<>();
             java.util.Map<String,Bitmap> rendered=new java.util.HashMap<>(), fittedCache=new java.util.HashMap<>();
             java.util.IdentityHashMap<Bitmap,Rect> inkBounds=new java.util.IdentityHashMap<>();
@@ -159,7 +160,7 @@ public final class Hook implements IXposedHookInitPackageResources, IXposedHookL
                     }
                     if("original".equals(carrier)||IconCatalog.activity(src))continue;
                     if(IconCatalog.signalKey(src)!=null){
-                        if(RegionalProfiles.documented(carrier)||IconSelection.CUSTOM.equals(carrier)||FreePack.CARRIER.equals(carrier))continue;
+                        if(RegionalProfiles.documented(carrier)||IconSelection.CUSTOM.equals(carrier)||FreePack.CARRIER.equals(carrier)||TmoPack.carrier(carrier))continue;
                         String match=IconCatalog.signalTarget(sources,src,carrier);
                         int to=resourceId(r,resourceIds,match);
                         if(to==0||from==to)continue;
@@ -176,7 +177,8 @@ public final class Hook implements IXposedHookInitPackageResources, IXposedHookL
                     String targetGroup=forceAdvanced&&!RegionalProfiles.singapore(carrier)&&group.equals("5g")?"5g_adv":group;
                     String dst=selectedByGroup.get(targetGroup);if(dst==null)continue;
                     String source=sourceByGroup.get(targetGroup);
-                    boolean fan=FreePack.CARRIER.equals(source);
+                    boolean tmo=TmoPack.carrier(source);
+                    boolean fan=FreePack.CARRIER.equals(source)||tmo;
                     // Keep stock signal/roaming separate. Recenter data labels when arrows are hidden.
                     // Reuse a single rendered bitmap per selected drawing and geometry.
                     int targetId=fan?0:resourceId(r,resourceIds,dst);
@@ -186,7 +188,7 @@ public final class Hook implements IXposedHookInitPackageResources, IXposedHookL
                     Bitmap nativeImage=rendered.get(renderKey);
                     if(nativeImage==null){
                         Drawable target;
-                        if(fan){target=FreeGlyph.create(r,dst,reserve);if(target==null)continue;}
+                        if(fan){target=tmo?TmoGlyph.create(r,dst):FreeGlyph.create(r,dst,reserve);if(target==null)continue;}
                         else target=r.getDrawable(targetId,null);
                         int tw=target.getIntrinsicWidth(),th=target.getIntrinsicHeight();
                         if(tw<=0||th<=0||tw>512||th>512)continue;
@@ -225,6 +227,7 @@ public final class Hook implements IXposedHookInitPackageResources, IXposedHookL
                             image.setDensity(densityDpi);fittedCache.put(fitKey,image);
                         }
                     }
+                    if(tmo&&TmoPack.colored(dst))coloredImages.add(image);
                     replaced.add(from);ids.add(from);images.add(image);
                 } catch(Throwable t) {skipped++;if(skipped<=3)XposedBridge.log(TAG+"Skipped "+src+": "+t);}
             }
@@ -237,7 +240,7 @@ public final class Hook implements IXposedHookInitPackageResources, IXposedHookL
                 if(loader==null){
                     BitmapDrawable prototype=new BitmapDrawable(r,image);
                     prototype.setFilterBitmap(true);prototype.setAntiAlias(true);
-                    final Drawable.ConstantState state=prototype.getConstantState();
+                    final Drawable.ConstantState state=coloredImages.contains(image)?TmoGlyph.colorState(r,image):prototype.getConstantState();
                     final Bitmap pixels=image;
                     loader=new XResources.DrawableLoader(){
                         @Override public Drawable newDrawable(XResources res,int id){
@@ -258,7 +261,7 @@ public final class Hook implements IXposedHookInitPackageResources, IXposedHookL
             boolean visibilityHook=!ecoMode&&hideArrows&&!arrowViewIds.isEmpty()&&installActivityViewHook();
             long retained=0;
             for(Bitmap image:loaders.keySet())retained+=image.getAllocationByteCount();
-            XposedBridge.log(TAG+"4.7.1 "+(ecoMode?"eco":"compat")+"; replacements="+ids.size()+"; arrow resources="+arrows+"; arrow view ids="+arrowViewIds.size()+"; unique final bitmaps="+loaders.size()+"; bitmap bytes="+retained+"; layouts="+layouts+"; skipped="+skipped+"; CHN signals="+nativeSignals.size()+"; global view hooks="+(visibilityHook?"visibility only":"disabled")+"; centered labels="+centered+"; protected roaming=true");
+            XposedBridge.log(TAG+"4.8 "+(ecoMode?"eco":"compat")+"; replacements="+ids.size()+"; arrow resources="+arrows+"; arrow view ids="+arrowViewIds.size()+"; unique final bitmaps="+loaders.size()+"; bitmap bytes="+retained+"; layouts="+layouts+"; skipped="+skipped+"; CHN signals="+nativeSignals.size()+"; global view hooks="+(visibilityHook?"visibility only":"disabled")+"; centered labels="+centered+"; protected roaming=true");
         } catch(Throwable t) {XposedBridge.log(TAG+"Stock fallback: "+t);}
         finally{context=null;systemResources=null;}
     }

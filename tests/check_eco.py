@@ -33,4 +33,4 @@ assert 'Bitmap.createBitmap(w,h,Bitmap.Config.ARGB_8888)' in src
 assert 'v.setScaleX(0f);v.setScaleY(0f)' in src
 assert 'v instanceof android.widget.ImageView' in src
 assert 'if("roaming".equals(group))continue;' in src
-print("4.7.1 static geometry and ultra-eco regression guards passed")
+print("4.8 static geometry and ultra-eco regression guards passed")
