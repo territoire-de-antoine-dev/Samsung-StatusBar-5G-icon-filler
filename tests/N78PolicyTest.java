@@ -47,6 +47,17 @@ public final class N78PolicyTest {
         check(d(MATCH,t,true,UNKNOWN,-1,UNKNOWN,-1,NR_UP,1,false,t+1,-1)==NORMAL,"low range clears stale n78");
         check(d(ABSENT,t,false,UNKNOWN,-1,MATCH,t+1,NR_UP,3,false,t+1,-1)==REG_CONFIRMED,"new direct registration");
         check(d(UNKNOWN,t,true,UNKNOWN,-1,UNKNOWN,-1,NR_UP,3,true,t,-1)==NORMAL,"unknown band cannot promote");
+        check(physicalBand(0,0,0,3)==UNKNOWN,"reported Samsung PCC");
+        check(physicalBand(0,0,0,1)==OTHER,"NR LOW veto");
+        check(physicalBand(78,643392,0,1)==OTHER,"contradiction veto");
+        check(decision(true,true,NOW,UNKNOWN,t,true,UNKNOWN,-1,UNKNOWN,-1,NR_UP,3,true,t,-1,true)==PCC_RANGE_INFERRED,"live serving NR HIGH Free");
+        check(decision(true,true,NOW,UNKNOWN,t,true,UNKNOWN,-1,UNKNOWN,-1,NR_UP,3,true,t,-1,false)==NORMAL,"no per-carrier HIGH");
+        check(decision(true,true,NOW,OTHER,t,true,UNKNOWN,-1,UNKNOWN,-1,NR_UP,3,true,t,-1,true)==NORMAL,"low / other band veto");
+        check(decision(true,true,NOW,ABSENT,t,false,UNKNOWN,-1,UNKNOWN,-1,NR_UP,3,true,t,-1,true)==NORMAL,"LTE-only list");
+        check(decision(true,true,NOW,UNKNOWN,t,true,UNKNOWN,-1,UNKNOWN,-1,NR_UP,3,false,t,-1,true)==NORMAL,"not Free / disabled");
+        check(decision(true,true,NOW,UNKNOWN,t,true,UNKNOWN,-1,UNKNOWN,-1,NR_DOWN,3,true,t,-1,true)==NORMAL,"NR loss");
+        check(decision(true,true,NOW,UNKNOWN,NOW-PHYSICAL_MAX_AGE_MS,true,UNKNOWN,-1,UNKNOWN,-1,NR_UP,3,true,t,-1,true)==NORMAL,"stale PCC");
+        check(decision(true,true,NOW,UNKNOWN,t,true,UNKNOWN,-1,UNKNOWN,-1,NR_UP,3,true,NOW-RANGE_MAX_AGE_MS,-1,true)==NORMAL,"stale service");
         System.out.println("N78 fusion tests: partial PCC, NSA/SA, exact evidence, Free fallback, loss, expiration and SIM guards passed");
     }
 }

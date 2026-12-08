@@ -28,7 +28,12 @@ final class N78Policy {
         return (hasChannel||hasFrequency)?AMBIGUOUS:UNKNOWN;
     }
     static boolean fresh(long now,long stamp,long max){return stamp>=0&&stamp<=now&&now-stamp<max;}
-    static boolean rangeHigh(boolean optedIn,boolean homeFree,int range){return false;}
+    static boolean rangeHigh(boolean optedIn,boolean homeFree,int range){return false;} // global range alone never promotes
+    static int physicalBand(int band,int channel,int khz,int range){
+        int direct=band(new int[]{band},channel,khz);
+        if(range==1||range==2||range==4)return OTHER;
+        return direct;
+    }
     static boolean lte(int rat){return rat==13||rat==19;}
     // SA is registered NR; NR_STATE_CONNECTED=3 describes NSA.
     // Unknown or missing registration is not equivalent to explicit loss.
@@ -44,6 +49,12 @@ final class N78Policy {
                         int physical,long physicalAt,boolean physicalNr,
                         int cell,long cellAt,int regBand,long regAt,
                         int nrLink,int nrRange,boolean highAllowed,long serviceAt,long lossAt){
+        return decision(single,connected,now,physical,physicalAt,physicalNr,cell,cellAt,regBand,regAt,nrLink,nrRange,highAllowed,serviceAt,lossAt,false);
+    }
+    static int decision(boolean single,boolean connected,long now,
+                        int physical,long physicalAt,boolean physicalNr,
+                        int cell,long cellAt,int regBand,long regAt,
+                        int nrLink,int nrRange,boolean highAllowed,long serviceAt,long lossAt,boolean pccHigh){
         if(!single||!connected)return NORMAL;
         boolean p=fresh(now,physicalAt,PHYSICAL_MAX_AGE_MS)&&physicalAt>lossAt;
         boolean c=fresh(now,cellAt,CELL_MAX_AGE_MS)&&cellAt>lossAt;
@@ -57,6 +68,9 @@ final class N78Policy {
         // A newer incomplete PCC invalidates an older independent sample.
         if(r&&regBand==MATCH&&(!p||physical!=ABSENT||regAt>physicalAt))return REG_CONFIRMED;
         if(c&&cell==MATCH&&(!p||physical!=ABSENT||cellAt>physicalAt))return CELL_CONFIRMED;
+        // Require a serving NR PCC that itself reports HIGH, not just global ServiceState.
+        if(p&&physicalNr&&pccHigh&&s&&nrLink==NR_UP&&nrRange==3&&highAllowed
+            &&(physical==UNKNOWN||physical==AMBIGUOUS))return PCC_RANGE_INFERRED;
         return NORMAL;
     }
     static String source(int decision){
@@ -65,7 +79,7 @@ final class N78Policy {
             case CELL_CONFIRMED:return "CELLINFO_BAND";
             case REG_CONFIRMED:return "PS_NR_IDENTITY";
             case SERVICE_INFERRED:return "FREE_SERVICE_HIGH";
-            case PCC_RANGE_INFERRED:return "FREE_PCC_NR_HIGH";
+            case PCC_RANGE_INFERRED:return "FREE_SERVING_PCC_HIGH";
             default:return "NONE";
         }
     }

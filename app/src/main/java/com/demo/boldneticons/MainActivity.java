@@ -38,7 +38,7 @@ public final class MainActivity extends Activity {
         ex.allowCoreThreadTimeOut(true);return ex;
     }
     private final android.util.LruCache<String,Bitmap> previewCache=new android.util.LruCache<String,Bitmap>(4*1024*1024){@Override protected int sizeOf(String key,Bitmap value){return value.getByteCount();}};
-    private CheckBox reserve, hideArrows, forceAdvanced, smartN78, autoRestart, ecoMode;
+    private CheckBox reserve, hideArrows, forceAdvanced, smartN78, freePccRange, autoRestart, ecoMode;
     private final Map<String,IconSelection> selections=new LinkedHashMap<>();
     private SharedPreferences prefs;
     private Resources system;
@@ -70,8 +70,13 @@ public final class MainActivity extends Activity {
         forceAdvanced=new CheckBox(this);forceAdvanced.setText("Style 5G avancée sur toute connexion 5G (cosmétique)");forceAdvanced.setChecked(prefs.getBoolean("forceAdvanced",false));add(root,forceAdvanced,8);
         smartN78=new CheckBox(this);smartN78.setText("5G avancée automatique sur n78 (expérimental)");
         smartN78.setChecked(android.os.Build.VERSION.SDK_INT>=31&&prefs.getBoolean("smartN78",false));add(root,smartN78,8);
-        add(root,text("Mode strict : bande n78 explicitement confirmée uniquement. Une plage haute ou une icône 5G ne suffit plus. Si Samsung masque la bande, le style normal est conservé.",13),4);
-        smartN78.setOnCheckedChangeListener((v,checked)->{if(checked)forceAdvanced.setChecked(false);});
+        add(root,text("Mode strict : bande n78 explicitement confirmée. Repli facultatif ci-dessous uniquement pour une porteuse NR servante sur Free France.",13),4);
+        freePccRange=new CheckBox(this);
+        freePccRange.setText("Free France : déduction n78 par porteuse NR haute (PCC)");
+        freePccRange.setChecked(prefs.getBoolean("freePccRange",false));add(root,freePccRange,4);
+        freePccRange.setEnabled(smartN78.isChecked());
+        add(root,text("Exige une porteuse NR servante HIGH et un état NR connecté récent sur Free France, hors itinérance. Une plage globale haute ne suffit jamais. Déduction, pas identification certaine. Si les mesures expirent, retour au style normal.",13),4);
+        smartN78.setOnCheckedChangeListener((v,checked)->{freePccRange.setEnabled(checked&&smartN78.isEnabled());if(checked)forceAdvanced.setChecked(false);});
         forceAdvanced.setOnCheckedChangeListener((v,checked)->{if(checked)smartN78.setChecked(false);});
         if(smartN78.isChecked())forceAdvanced.setChecked(false);
         add(root,text("Choisissez un glyphe 5G et un glyphe 5G avancée. Détection radio événementielle, y compris NSA, pour une seule SIM active. Si la bande est inconnue, les sigles normaux sont conservés. Une mesure ancienne expire. Aucun accès forcé aux données radio.",13),4);
@@ -83,7 +88,7 @@ public final class MainActivity extends Activity {
         export=new Button(this);export.setText("Exporter les icônes natives (ZIP)");export.setEnabled(false);add(root,export,4);
         export.setOnClickListener(v->{Intent i=new Intent(Intent.ACTION_CREATE_DOCUMENT);i.setType("application/zip");i.addCategory(Intent.CATEGORY_OPENABLE);i.putExtra(Intent.EXTRA_TITLE,"Samsung-carrier-icons.zip");startActivityForResult(i,EXPORT);});
         Button refresh=new Button(this);refresh.setText("Actualiser le catalogue");add(root,refresh,4);refresh.setOnClickListener(v->loadCatalog(true));
-        add(root,text("Catalogue 4.9.4 · Diagnostic Samsung facultatif : pack Free Mobile non officiel, typographie harmonisée. Profils CSC issus des firmwares S23 extraits. Singtel, StarHub et M1 : aucun style distinct établi ; KDDI et SoftBank : CSC non extraits. Les profils vérifiés utilisent les ressources natives locales, sans substitution générique. Activez le module pour SystemUI dans LSPosed. Après application, redémarrez normalement l’appareil pour charger le style.",14),16);
+        add(root,text("Catalogue 4.9.5 · Porteuse NR HIGH : pack Free Mobile non officiel, typographie harmonisée. Profils CSC issus des firmwares S23 extraits. Singtel, StarHub et M1 : aucun style distinct établi ; KDDI et SoftBank : CSC non extraits. Les profils vérifiés utilisent les ressources natives locales, sans substitution générique. Activez le module pour SystemUI dans LSPosed. Après application, redémarrez normalement l’appareil pour charger le style.",14),16);
         loadCatalog(false);
     }
     private static String canonical(String c){return RegionalProfiles.supported(c);}
@@ -143,6 +148,7 @@ public final class MainActivity extends Activity {
         details.removeAllViews();selections.clear();
         forceAdvanced.setEnabled(!"original".equals(carrier)&&!RegionalProfiles.singapore(carrier));
         smartN78.setEnabled(android.os.Build.VERSION.SDK_INT>=31&&forceAdvanced.isEnabled());
+        freePccRange.setEnabled(smartN78.isEnabled()&&smartN78.isChecked());
 
         if(RegionalProfiles.singapore(carrier))forceAdvanced.setChecked(false);
         if("original".equals(carrier)){add(details,text("Icônes système d’origine. Le masquage des flèches reste indépendant.",15),4);apply.setEnabled(ready);return;}
@@ -284,6 +290,7 @@ public final class MainActivity extends Activity {
             .putBoolean("reserve",reserve.isChecked()).putBoolean("hideArrows",hideArrows.isChecked()).putBoolean("compatibility46",!ecoMode.isChecked())
             .putBoolean("smartN78",smartN78.isEnabled()&&smartN78.isChecked())
             .remove("freeRangeFallback")
+            .putBoolean("freePccRange",smartN78.isEnabled()&&smartN78.isChecked()&&freePccRange.isChecked())
             .putBoolean("forceAdvanced",forceAdvanced.isEnabled()&&forceAdvanced.isChecked()&&!smartN78.isChecked())
             .putBoolean("autoRestart",autoRestart.isChecked());
         for(String group:IconCatalog.GROUPS){IconSelection sel=selections.get(group);if(sel==null)sel=IconSelection.stock();edit.putString("style_"+group,sel.name).putString("source_"+group,sel.carrier); }
@@ -296,7 +303,7 @@ public final class MainActivity extends Activity {
             .setNegativeButton("Annuler",null).setPositiveButton("Restaurer",(d,w)->{
                 boolean restart=autoRestart.isChecked();
                 if(!prefs.edit().clear().commit()){status.setText("Restauration impossible.");return;}
-                carrier="original";hideArrows.setChecked(false);smartN78.setChecked(false);forceAdvanced.setChecked(false);reserve.setChecked(true);autoRestart.setChecked(false);ecoMode.setChecked(true);
+                carrier="original";hideArrows.setChecked(false);smartN78.setChecked(false);freePccRange.setChecked(false);forceAdvanced.setChecked(false);reserve.setChecked(true);autoRestart.setChecked(false);ecoMode.setChecked(true);
                 highlight();showDetails();refreshSystem(restart);
             }).show();
     }

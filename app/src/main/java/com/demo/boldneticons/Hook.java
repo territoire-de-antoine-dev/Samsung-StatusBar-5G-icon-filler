@@ -133,7 +133,7 @@ public final class Hook implements IXposedHookInitPackageResources, IXposedHookL
                         advancedRaw=IconCatalog.render(art,aw*2,ah*2);
                         if(visibleBounds(advancedRaw).isEmpty())advancedRaw=null;
                     }
-                    if(advancedRaw!=null){radio=new N78Monitor(context,false);advancedColor=TmoPack.colored(high);}
+                    if(advancedRaw!=null){radio=new N78Monitor(context,config.getBoolean("freePccRange",false));advancedColor=TmoPack.colored(high);}
                 }catch(Throwable failure){advancedRaw=null;XposedBridge.log("[SexyN78] Préparation indisponible : "+failure.getClass().getSimpleName());}
                 if(radio==null)XposedBridge.log("[SexyN78] Mode inactif : deux glyphes valides requis");
             }
@@ -342,7 +342,7 @@ public final class Hook implements IXposedHookInitPackageResources, IXposedHookL
             boolean visibilityHook=!ecoMode&&hideArrows&&!arrowViewIds.isEmpty()&&installActivityViewHook();
             long retained=0;
             for(Bitmap image:loaders.keySet())retained+=image.getAllocationByteCount();
-            XposedBridge.log(TAG+"4.9.4 "+(ecoMode?"eco":"compat")+"; replacements="+ids.size()+"; arrow resources="+arrows+"; arrow view ids="+arrowViewIds.size()+"; unique final bitmaps="+loaders.size()+"; bitmap bytes="+retained+"; layouts="+layouts+"; skipped="+skipped+"; CHN signals="+nativeSignals.size()+"; global view hooks="+(visibilityHook?"visibility only":"disabled")+"; centered labels="+centered+"; protected roaming=true");
+            XposedBridge.log(TAG+"4.9.5 "+(ecoMode?"eco":"compat")+"; replacements="+ids.size()+"; arrow resources="+arrows+"; arrow view ids="+arrowViewIds.size()+"; unique final bitmaps="+loaders.size()+"; bitmap bytes="+retained+"; layouts="+layouts+"; skipped="+skipped+"; CHN signals="+nativeSignals.size()+"; global view hooks="+(visibilityHook?"visibility only":"disabled")+"; centered labels="+centered+"; protected roaming=true");
         } catch(Throwable t) {XposedBridge.log(TAG+"Stock fallback: "+t);}
         finally{context=null;systemResources=null;}
     }

@@ -45,6 +45,8 @@ assert 'DisplayInfoListener' in radio and 'getNetworkRegistrationInfoList()' in 
 assert 'recordLoss()' in radio and 'setAccessible(' not in radio
 assert 'getServiceState()' not in radio
 assert 'DataIconGeometry.commonWidth(' in src
-assert 'new N78Monitor(context,false)' in src
+assert 'new N78Monitor(context,config.getBoolean("freePccRange",false))' in src
+assert 'getter(PhysicalChannelConfig.class,"getFrequencyRange")' in radio
+assert 'physicalHigh=nr&&allHigh&&!other' in radio
 assert 'freeRangeFallback=new CheckBox' not in ui
-print("4.9.3 strict evidence and shared geometry guards passed")
+print("4.9.5 PCC range and shared geometry guards passed")
