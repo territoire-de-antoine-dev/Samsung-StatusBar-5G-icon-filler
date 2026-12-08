@@ -58,6 +58,15 @@ public final class N78PolicyTest {
         check(decision(true,true,NOW,UNKNOWN,t,true,UNKNOWN,-1,UNKNOWN,-1,NR_DOWN,3,true,t,-1,true)==NORMAL,"NR loss");
         check(decision(true,true,NOW,UNKNOWN,NOW-PHYSICAL_MAX_AGE_MS,true,UNKNOWN,-1,UNKNOWN,-1,NR_UP,3,true,t,-1,true)==NORMAL,"stale PCC");
         check(decision(true,true,NOW,UNKNOWN,t,true,UNKNOWN,-1,UNKNOWN,-1,NR_UP,3,true,NOW-RANGE_MAX_AGE_MS,-1,true)==NORMAL,"stale service");
+        check(physicalBand(78,156510,0,3)==OTHER,"contradictory low channel must veto");
+        check(physicalBand(0,156510,0,3)==OTHER,"n28 ARFCN overrides HIGH");
+        check(changedCell(553,49)&&!changedCell(553,553)&&!changedCell(553,-1),"handover hint");
+        check(narrowFreeCarrier(10000)&&!narrowFreeCarrier(0)&&!narrowFreeCarrier(70000),"optional narrow carrier veto");
+        check(decision(true,true,NOW,UNKNOWN,t+1,true,UNKNOWN,-1,UNKNOWN,-1,NR_UP,3,true,t,t,true)==NORMAL,"old service after handover");
+        check(decision(true,true,NOW,UNKNOWN,t+1,true,UNKNOWN,-1,UNKNOWN,-1,NR_UP,3,true,t+2,t,true)==PCC_RANGE_INFERRED,"new coherent reports");
+        long expiry=deadline(PCC_RANGE_INFERRED,t,-1,-1,t+100);
+        check(expiry==t+PHYSICAL_MAX_AGE_MS&&displayActive(true,t,expiry)&&!displayActive(true,expiry,expiry)&&!displayActive(false,t,expiry),"cached drawing expires");
+        check(deadline(PCC_CONFIRMED,t,-1,-1,-1)==t+PHYSICAL_MAX_AGE_MS,"direct deadline");
         System.out.println("N78 fusion tests: partial PCC, NSA/SA, exact evidence, Free fallback, loss, expiration and SIM guards passed");
     }
 }

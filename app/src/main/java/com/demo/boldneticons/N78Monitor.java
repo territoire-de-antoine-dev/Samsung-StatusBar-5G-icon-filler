@@ -28,6 +28,9 @@ final class N78Monitor {
     private final WeakHashMap<Drawable,Boolean> views=new WeakHashMap<>();
     private final Runnable expiry=()->guard("expiration",()->evaluate("expiration"));
     private volatile boolean active;
+    private volatile long activeUntil=-1;
+    private int lastNrPci=-1;
+    private boolean lastNrPresent;
     private boolean stopped,eligible,connected;
     private int sub=-1,physical=N78Policy.UNKNOWN,cell=N78Policy.UNKNOWN;
     private long physicalAt=-1,cellAt=-1;
@@ -42,7 +45,7 @@ final class N78Monitor {
     private Display display;
     private boolean stateRegistered,physicalRegistered,cellRegistered,displayRegistered;
     N78Monitor(Context c,boolean allowFreeRange){context=c;this.allowFreeRange=allowFreeRange;}
-    boolean isN78Active(){return active;}
+    boolean isN78Active(){return N78Policy.displayActive(active,SystemClock.elapsedRealtime(),activeUntil);}
     void track(Drawable d){synchronized(views){views.put(d,Boolean.TRUE);}}
     void start(){main.post(()->guard("start",()->{
         base=context.getSystemService(TelephonyManager.class);
@@ -94,7 +97,16 @@ final class N78Monitor {
     }
     private void clearEvidence(){
         physical=cell=N78Policy.UNKNOWN;physicalNr=false;physicalHigh=false;physicalAt=cellAt=-1;
+        lastNrPci=-1;lastNrPresent=false;
         clearService();main.removeCallbacks(expiry);
+    }
+    /** Invalidate older positives permanently. Their expiry must not revive UC. */
+    private void invalidateOlder(long at){
+        lossAt=Math.max(lossAt,at);
+        if(physicalAt<=at){physical=N78Policy.UNKNOWN;physicalNr=false;physicalHigh=false;physicalAt=-1;}
+        if(cellAt<=at){cell=N78Policy.UNKNOWN;cellAt=-1;}
+        if(regAt<=at){regBand=N78Policy.UNKNOWN;regAt=-1;}
+        if(serviceAt<=at){highAllowed=false;serviceAt=-1;}
     }
     private void recordLoss(){
         lossAt=SystemClock.elapsedRealtime();
@@ -205,12 +217,10 @@ final class N78Monitor {
         nrLink=N78Policy.link(psKnown,psRegistered,psRat,nrState);
         serviceAt=now;
         if(nrLink==N78Policy.NR_DOWN){recordLoss();}
-        else if(nrRange==1||nrRange==2||nrRange==4){
-            physicalHigh=false;
-            // A fresh below-3-GHz range contradicts older 3.5-GHz evidence.
-            if(physical==N78Policy.MATCH){physical=N78Policy.UNKNOWN;physicalAt=-1;}
-            if(cell==N78Policy.MATCH){cell=N78Policy.UNKNOWN;cellAt=-1;}
-            if(regBand==N78Policy.MATCH){regBand=N78Policy.UNKNOWN;regAt=-1;}
+        else if(nrRange==1||nrRange==2||nrRange==4||regBand==N78Policy.OTHER){
+            invalidateOlder(now);
+            // Keep the new negative service observation for the veto/logs.
+            serviceAt=now;
         }
         homeFree=false;
         if(allowFreeRange)try{
@@ -231,26 +241,46 @@ final class N78Monitor {
                 if(channels!=this)return;
                 resolveGetters();
                 boolean nr=false,unknown=false,ambiguous=false,match=false,other=false,allHigh=true;
+                int nrCount=0,pci=-1;
+                boolean narrow=false;
                 StringBuilder details=new StringBuilder();
-                if(list==null||list.isEmpty()){physical=N78Policy.ABSENT;physicalNr=false;physicalHigh=false;physicalAt=SystemClock.elapsedRealtime();evaluate("PCC vide (non concluant)");return;}
+                long now=SystemClock.elapsedRealtime();
+                if(list==null||list.isEmpty()){
+                    if(lastNrPresent)invalidateOlder(now);
+                    lastNrPresent=false;lastNrPci=-1;
+                    physical=N78Policy.ABSENT;physicalNr=false;physicalHigh=false;physicalAt=now;
+                    evaluate("PCC vide : ancienne preuve révoquée");return;
+                }
                 for(PhysicalChannelConfig p:list){
                     if(p==null||p.getNetworkType()!=TelephonyManager.NETWORK_TYPE_NR||!N78Policy.serving(p.getConnectionStatus()))continue;
-                    nr=true;
+                    nr=true;nrCount++;
                     int band=p.getBand(),channel=p.getDownlinkChannelNumber(),frequency=p.getDownlinkFrequencyKhz();
                     int range=readGetter(pccRangeGetter,p);
-                    if(details.length()<256)details.append("band=").append(band).append(" arfcn=").append(channel).append(" kHz=").append(frequency).append(" PCC_RANGE=").append(range).append(" ; ");
+                    int bw=p.getCellBandwidthDownlinkKhz();
+                    narrow|=N78Policy.narrowFreeCarrier(bw);
+                    // PCI is a local handover hint; do not log it or treat it as a band.
+                    int value=p.getPhysicalCellId();
+                    if(nrCount==1&&value>=0&&value<=1007)pci=value;else pci=-1;
+                    if(details.length()<256)details.append("band=").append(band).append(" arfcn=").append(channel).append(" kHz=").append(frequency).append(" PCC_RANGE=").append(range).append(" BW_KHZ=").append(bw).append(" ; ");
                     int result=N78Policy.physicalBand(band,channel,frequency,range);
                     allHigh&=range==3;other|=result==N78Policy.OTHER;
                     match|=result==N78Policy.MATCH;unknown|=result==N78Policy.UNKNOWN;ambiguous|=result==N78Policy.AMBIGUOUS;
                 }
+                boolean changed=N78Policy.changedCell(lastNrPci,pci);
+                boolean lost=lastNrPresent&&!nr;
+                if(changed||lost||(!match&&other)){
+                    invalidateOlder(now);
+                    log("PCC : ancienne preuve révoquée ("+(changed?"changement de cellule":lost?"NR omise":"autre bande")+")");
+                }
+                lastNrPci=pci;lastNrPresent=nr;
                 physical=match?N78Policy.MATCH:!nr?N78Policy.ABSENT:other?N78Policy.OTHER:unknown?N78Policy.UNKNOWN:ambiguous?N78Policy.AMBIGUOUS:N78Policy.OTHER;
-                physicalHigh=nr&&allHigh&&!other;
+                physicalHigh=nr&&allHigh&&!other&&!narrow;
                 String summary=nr?details.toString():"aucune NR servante rapportée";
                 if(!summary.equals(lastPccDetails)){lastPccDetails=summary;log("PCC brut (sans identifiant) : "+summary);}
-                physicalNr=nr;physicalAt=SystemClock.elapsedRealtime();
-                // Never retain an earlier direct PCC band when this list omits it.
-                // Do not erase an independent ServiceState NR-connected report on a partial PCC.
-                if(physical==N78Policy.OTHER){cell=N78Policy.UNKNOWN;cellAt=-1;regBand=N78Policy.UNKNOWN;regAt=-1;}
+                physicalNr=nr;physicalAt=now;
+                // A fresh direct n78 sample from the new PCC can recover immediately,
+                // but an ambiguous new HIGH must await a new service observation.
+                if(changed&&match)lossAt=Math.min(lossAt,now-1);
                 evaluate("PCC");
             });
         }
@@ -273,7 +303,11 @@ final class N78Monitor {
                 }
                 cell=match?N78Policy.MATCH:!nr?N78Policy.ABSENT:unknown?N78Policy.UNKNOWN:ambiguous?N78Policy.AMBIGUOUS:N78Policy.OTHER;
                 cellAt=match?matchStamp:stamp;
-                // A fresh explicit other band is handled by decision(), not by mutating other sources.
+                if(cell==N78Policy.OTHER&&cellAt>=0){
+                    long negativeAt=cellAt;
+                    invalidateOlder(negativeAt);
+                    cell=N78Policy.OTHER;cellAt=negativeAt;
+                }
                 evaluate("CellInfo");
             });
         }
@@ -286,6 +320,7 @@ final class N78Monitor {
         int decision=stopped?N78Policy.NORMAL:N78Policy.decision(eligible,connected,now,
             physical,physicalAt,physicalNr,cell,cellAt,regBand,regAt,nrLink,nrRange,highAllowed,serviceAt,lossAt,physicalHigh);
         boolean next=decision!=N78Policy.NORMAL;
+        activeUntil=N78Policy.deadline(decision,physicalAt,cellAt,regAt,serviceAt);
         setActive(next);
         String proof=next?(N78Policy.inferred(decision)?"déduite":"confirmée"):"non confirmée";
         String msg="n78="+next+" ; source="+N78Policy.source(decision)+" ; preuve="+proof+
@@ -302,15 +337,15 @@ final class N78Monitor {
         if(deadline!=Long.MAX_VALUE&&!stopped)main.postDelayed(expiry,Math.max(1,deadline-now));
     }
     private void setActive(boolean next){
+        if(!next)activeUntil=-1;
         if(active==next)return;active=next;
         ArrayList<Drawable> targets;
         synchronized(views){targets=new ArrayList<>(views.keySet());}
         int swapped=0;
         for(Drawable d:targets)if(d instanceof N78Drawable)try{
-            if(((N78Drawable)d).refresh(next)){
-                swapped++;
-                synchronized(views){views.remove(d);}
-            }
+            if(((N78Drawable)d).refresh(next))swapped++;
+            // Keep weak references even after swaps: One UI may reuse old instances.
+            // No strong retention and no drawing-time registration.
         }catch(Throwable ignored){}
         log("Rendu : "+(next?"avancé":"normal")+" ; "+targets.size()+" drawables vivants ; "+swapped+" vues actualisées (géométrie 4.8.1)");
     }

@@ -28,7 +28,7 @@ final class N78Drawable extends Drawable {
     private final Drawable normal,advanced;
     // Stable intrinsic dimensions for each instance, just like a static drawable.
     private final boolean allocatedAdvanced;
-    private boolean showingAdvanced,failed,retired;
+    private boolean showingAdvanced,failed;
     private int alpha=255;
     private ColorStateList tint;
     private boolean tintSet,filterSet,modeSet,blendSet;
@@ -44,7 +44,9 @@ final class N78Drawable extends Drawable {
 
     /** Called on the main executor on state transitions only. */
     boolean refresh(boolean next){
-        if(retired||failed||showingAdvanced==next)return false;
+        if(failed||showingAdvanced==next)return false;
+        // Update this instance too, even if a replacement is installed.
+        showingAdvanced=next;
         Drawable.Callback cb=getCallback();
         if(cb instanceof ImageView){
             ImageView view=(ImageView)cb;
@@ -56,7 +58,7 @@ final class N78Drawable extends Drawable {
                 // ImageView itself requests layout if the new artwork has a different size.
                 view.setImageDrawable(replacement);
                 if(view.getDrawable()==replacement){
-                    retired=true;
+                    invalidateSelf();
                     return true;
                 }
             }catch(Throwable ignored){
@@ -92,7 +94,9 @@ final class N78Drawable extends Drawable {
         fit(normal,b);fit(advanced,b);
     }
     @Override public void draw(Canvas c){
-        if(!failed&&showingAdvanced){
+        // Authoritative radio state, including elapsed-time expiry after deep sleep.
+        // Never paint a retired/cached UC solely from a stale local boolean.
+        if(!failed&&state.monitor.isN78Active()){
             try{advanced.draw(c);return;}
             catch(Throwable t){failed=true;state.monitor.renderFailure();}
         }

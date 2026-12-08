@@ -28,10 +28,32 @@ final class N78Policy {
         return (hasChannel||hasFrequency)?AMBIGUOUS:UNKNOWN;
     }
     static boolean fresh(long now,long stamp,long max){return stamp>=0&&stamp<=now&&now-stamp<max;}
+    static long deadline(int decision,long physicalAt,long cellAt,long regAt,long serviceAt){
+        switch(decision){
+            case PCC_CONFIRMED:return physicalAt+PHYSICAL_MAX_AGE_MS;
+            case CELL_CONFIRMED:return cellAt+CELL_MAX_AGE_MS;
+            case REG_CONFIRMED:return regAt+RANGE_MAX_AGE_MS;
+            case PCC_RANGE_INFERRED:return Math.min(physicalAt+PHYSICAL_MAX_AGE_MS,serviceAt+RANGE_MAX_AGE_MS);
+            default:return -1;
+        }
+    }
+    static boolean displayActive(boolean active,long now,long deadline){
+        return active&&deadline>=0&&now<deadline;
+    }
+    // A changed known PCI is a handover hint, never a band identifier.
+    static boolean changedCell(int before,int after){
+        return before>=0&&before<=1007&&after>=0&&after<=1007&&before!=after;
+    }
+    // Narrow bandwidth veto applies only to the optional Free inference, not
+    // a confirmed n78. A zero/unknown bandwidth supplies no information.
+    static boolean narrowFreeCarrier(int khz){return khz>0&&khz<=10000;}
+
     static boolean rangeHigh(boolean optedIn,boolean homeFree,int range){return false;} // global range alone never promotes
     static int physicalBand(int band,int channel,int khz,int range){
         int direct=band(new int[]{band},channel,khz);
         if(range==1||range==2||range==4)return OTHER;
+        // A contradictory known channel/frequency cannot become an inferred HIGH.
+        if((validChannel(channel)&&!inN78(channel))||(khz>0&&khz<Integer.MAX_VALUE&&!inN78Frequency(khz)))return OTHER;
         return direct;
     }
     static boolean lte(int rat){return rat==13||rat==19;}
