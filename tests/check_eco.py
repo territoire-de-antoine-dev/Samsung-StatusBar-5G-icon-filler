@@ -53,11 +53,13 @@ assert '((N78Drawable)d).refresh(next)' in radio
 assert 'geometry=4.8.1' in src
 assert 'new N78Monitor(context,config.getBoolean("freePccRange",false))' in src
 assert 'getter(PhysicalChannelConfig.class,"getFrequencyRange")' in radio
-assert 'physicalHigh=nr&&allHigh&&!other&&!narrow' in radio
+assert 'boolean nextHigh=nr&&allHigh&&!other&&!narrow' in radio
+assert 'N78Policy.revokePcc(' in radio
+assert 'if(regAt>=0)deadline=' in radio
 assert 'views.remove(d)' not in radio
 assert 'state.monitor.isN78Active()' in drawable
 assert 'invalidateOlder(now)' in radio
 assert 'N78Policy.deadline(' in radio
 assert 'freeRangeFallback=new CheckBox' not in ui
 assert 'Bitmap stock=' not in src  # prevent collision with boolean stock in applyIfReady
-print("4.9.7 legacy geometry, stale drawable and handover guards passed")
+print("4.9.8 legacy geometry and event-state guards passed")

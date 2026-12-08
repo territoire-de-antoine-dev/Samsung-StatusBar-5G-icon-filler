@@ -33,7 +33,7 @@ final class N78Policy {
             case PCC_CONFIRMED:return physicalAt+PHYSICAL_MAX_AGE_MS;
             case CELL_CONFIRMED:return cellAt+CELL_MAX_AGE_MS;
             case REG_CONFIRMED:return regAt+RANGE_MAX_AGE_MS;
-            case PCC_RANGE_INFERRED:return Math.min(physicalAt+PHYSICAL_MAX_AGE_MS,serviceAt+RANGE_MAX_AGE_MS);
+            case PCC_RANGE_INFERRED:return physicalAt+PHYSICAL_MAX_AGE_MS;
             default:return -1;
         }
     }
@@ -91,7 +91,10 @@ final class N78Policy {
         if(r&&regBand==MATCH&&(!p||physical!=ABSENT||regAt>physicalAt))return REG_CONFIRMED;
         if(c&&cell==MATCH&&(!p||physical!=ABSENT||cellAt>physicalAt))return CELL_CONFIRMED;
         // Require a serving NR PCC that itself reports HIGH, not just global ServiceState.
-        if(p&&physicalNr&&pccHigh&&s&&nrLink==NR_UP&&nrRange==3&&highAllowed
+        // ServiceState is a change notification, not a periodic band sample.
+        // Its last connected/home-network state is context only; the actual PCC
+        // must be fresh. Never extend the PCC lease using a ServiceState event.
+        if(p&&physicalNr&&pccHigh&&nrLink==NR_UP&&nrRange==3&&highAllowed
             &&(physical==UNKNOWN||physical==AMBIGUOUS))return PCC_RANGE_INFERRED;
         return NORMAL;
     }
@@ -106,6 +109,10 @@ final class N78Policy {
         }
     }
     static boolean inferred(int d){return d==SERVICE_INFERRED||d==PCC_RANGE_INFERRED;}
+    static boolean indicates5g(int rat,int override){return rat==20||override==3||override==4||override==5;}
+    static boolean revokePcc(boolean wasHigh,boolean nr,boolean nextHigh,boolean narrow,boolean other,boolean changed){
+        return changed||other||narrow||(wasHigh&&(!nr||!nextHigh));
+    }
     static String label(int state){
         switch(state){case MATCH:return "n78";case OTHER:return "autre bande";case AMBIGUOUS:return "plage compatible mais ambiguë";case ABSENT:return "NR non rapportée (liste incomplète possible)";default:return "inconnu";}
     }

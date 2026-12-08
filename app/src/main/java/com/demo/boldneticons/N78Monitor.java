@@ -108,7 +108,8 @@ final class N78Monitor {
         if(physicalAt<=at){physical=N78Policy.UNKNOWN;physicalNr=false;physicalHigh=false;physicalAt=-1;}
         if(cellAt<=at){cell=N78Policy.UNKNOWN;cellAt=-1;}
         if(regAt<=at){regBand=N78Policy.UNKNOWN;regAt=-1;}
-        if(serviceAt<=at){highAllowed=false;serviceAt=-1;}
+        // ServiceState is change-based connection context, not band evidence.
+        // Keep it across PCC changes; only an actual service/data loss clears it.
     }
     private void recordLoss(){
         lossAt=SystemClock.elapsedRealtime();
@@ -157,7 +158,12 @@ final class N78Monitor {
                 if(display!=this||info==null)return;
                 int rat=info.getNetworkType(),override=info.getOverrideNetworkType();
                 if(rat==displayRat&&override==displayOverride)return;
+                boolean downgraded=N78Policy.indicates5g(displayRat,displayOverride)&&!N78Policy.indicates5g(rat,override);
                 displayRat=rat;displayOverride=override;
+                if(downgraded&&physicalHigh&&physical!=N78Policy.MATCH){
+                    invalidateOlder(SystemClock.elapsedRealtime());
+                    log("Repli normal : disparition de l'indication 5G, PCC déduit révoqué");
+                }
                 evaluate("DisplayInfo (indication seulement)");
             });
         }
@@ -260,7 +266,7 @@ final class N78Monitor {
                     int range=readGetter(pccRangeGetter,p);
                     int bw=p.getCellBandwidthDownlinkKhz();
                     narrow|=N78Policy.narrowFreeCarrier(bw);
-                    // PCI is a local handover hint; do not log it or treat it as a band.
+                    // PCI may be redacted by Android; it is only a local handover hint.
                     int value=p.getPhysicalCellId();
                     if(nrCount==1&&value>=0&&value<=1007)pci=value;else pci=-1;
                     if(details.length()<256)details.append("band=").append(band).append(" arfcn=").append(channel).append(" kHz=").append(frequency).append(" PCC_RANGE=").append(range).append(" BW_KHZ=").append(bw).append(" ; ");
@@ -270,18 +276,22 @@ final class N78Monitor {
                 }
                 boolean changed=N78Policy.changedCell(lastNrPci,pci);
                 boolean lost=lastNrPresent&&!nr;
-                if(changed||lost||(!match&&other)){
+                boolean nextHigh=nr&&allHigh&&!other&&!narrow;
+                // A narrow or incompatible new NR carrier revokes all old positive
+                // band samples, even if its own precise band is hidden.
+                boolean revoke=lost||N78Policy.revokePcc(physicalHigh,nr,nextHigh,!match&&narrow,!match&&other,changed);
+                if(revoke){
                     invalidateOlder(now);
-                    log("PCC : ancienne preuve révoquée ("+(changed?"changement de cellule":lost?"NR omise":"autre bande")+")");
+                    log("PCC : ancienne preuve révoquée ("+(changed?"changement de cellule":lost?"NR omise":other?"autre bande":narrow?"NR étroite":"HIGH disparu")+")");
                 }
                 lastNrPci=pci;lastNrPresent=nr;
                 physical=match?N78Policy.MATCH:!nr?N78Policy.ABSENT:other?N78Policy.OTHER:unknown?N78Policy.UNKNOWN:ambiguous?N78Policy.AMBIGUOUS:N78Policy.OTHER;
-                physicalHigh=nr&&allHigh&&!other&&!narrow;
+                physicalHigh=nextHigh;
                 String summary=nr?details.toString():"aucune NR servante rapportée";
                 if(!summary.equals(lastPccDetails)){lastPccDetails=summary;log("PCC brut (sans identifiant) : "+summary);}
                 physicalNr=nr;physicalAt=now;
-                // The new PCC is eligible at its own timestamp; the previous
-                // service sample was cleared, so ambiguous HIGH needs a new one.
+                // Fresh serving PCC can use unchanged connected/home-network context.
+                // No prior band observation is carried into a new PCC.
                 evaluate("PCC");
             });
         }
@@ -317,7 +327,8 @@ final class N78Monitor {
         long now=SystemClock.elapsedRealtime();
         if(!N78Policy.fresh(now,physicalAt,N78Policy.PHYSICAL_MAX_AGE_MS)){physical=N78Policy.UNKNOWN;physicalAt=-1;physicalNr=false;physicalHigh=false;}
         if(!N78Policy.fresh(now,cellAt,N78Policy.CELL_MAX_AGE_MS)){cell=N78Policy.UNKNOWN;cellAt=-1;}
-        if(!N78Policy.fresh(now,serviceAt,N78Policy.RANGE_MAX_AGE_MS))clearService();
+        // Expire only the registered NR identity, not stable registration context.
+        if(!N78Policy.fresh(now,regAt,N78Policy.RANGE_MAX_AGE_MS)){regBand=N78Policy.UNKNOWN;regAt=-1;}
         int decision=stopped?N78Policy.NORMAL:N78Policy.decision(eligible,connected,now,
             physical,physicalAt,physicalNr,cell,cellAt,regBand,regAt,nrLink,nrRange,highAllowed,serviceAt,lossAt,physicalHigh);
         boolean next=decision!=N78Policy.NORMAL;
@@ -328,13 +339,13 @@ final class N78Monitor {
             " ; data="+connected+" ; SIM unique="+eligible+" ; PCC="+N78Policy.label(physical)+
             " ; CellInfo="+N78Policy.label(cell)+" ; NR_STATE="+nrState+" ; NR_RANGE="+nrRange+
             " ; NR_LINK="+nrLink+" ; PCC_HIGH="+physicalHigh+" ; DISPLAY="+displayRat+"/"+displayOverride;
-        if(!msg.equals(lastLog)){lastLog=msg;log(msg+" ; "+why);}
+        if(!msg.equals(lastLog)){lastLog=msg;log(msg+" ; "+why+" ; PCC_AGE_MS="+(physicalAt<0?-1:now-physicalAt)+" ; SS_AGE_MS="+(serviceAt<0?-1:now-serviceAt)+" ; LEASE_MS="+(activeUntil<0?0:Math.max(0,activeUntil-now)));}
         // A single expiration runnable, no periodic calls. Display events never renew evidence.
         main.removeCallbacks(expiry);
         long deadline=Long.MAX_VALUE;
         if(physicalAt>=0)deadline=Math.min(deadline,physicalAt+N78Policy.PHYSICAL_MAX_AGE_MS);
         if(cellAt>=0)deadline=Math.min(deadline,cellAt+N78Policy.CELL_MAX_AGE_MS);
-        if(serviceAt>=0)deadline=Math.min(deadline,serviceAt+N78Policy.RANGE_MAX_AGE_MS);
+        if(regAt>=0)deadline=Math.min(deadline,regAt+N78Policy.RANGE_MAX_AGE_MS);
         if(deadline!=Long.MAX_VALUE&&!stopped)main.postDelayed(expiry,Math.max(1,deadline-now));
     }
     private void setActive(boolean next){
