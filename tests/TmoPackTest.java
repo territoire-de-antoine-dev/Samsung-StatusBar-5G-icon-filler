@@ -23,6 +23,26 @@ public final class TmoPackTest {
         if(native5g.width!=48)throw new AssertionError("native size");
         for(int y=0;y<42;y++)for(int x=0;x<48;x++)
             if(native5g.pixels[y*48+x]!=advanced.pixels[y*advanced.width+x])throw new AssertionError("native 5G changed");
-        System.out.println("13 T-Mobile pairs, mask decoding, geometry, native 5G preservation and UC tint tests passed");
+        // 5Ge is an additional choice, not a replacement for the default 5G.
+        ArrayList<String> mono5g=TmoPack.choices(TmoPack.MONO,"5g");
+        ArrayList<String> color5g=TmoPack.choices(TmoPack.COLOR,"5g");
+        if(mono5g.size()!=2||color5g.size()!=2||!"5g".equals(TmoPack.key(mono5g.get(0)))||!"5g_uc".equals(TmoPack.key(TmoPack.choices(TmoPack.COLOR,"5g_adv").get(0))))throw new AssertionError("defaults changed");
+        String extra=mono5g.get(1),extraColor=color5g.get(1);
+        if(!"5Ge".equals(TmoPack.label(extra))||!TmoPack.owns(extraColor)||TmoPack.colored(extraColor))throw new AssertionError("5Ge mapping");
+        TmoPack.Image em=TmoPack.render(extra),ec=TmoPack.render(extraColor);
+        if(em.width!=73||em.height!=42||!Arrays.equals(em.pixels,ec.pixels))throw new AssertionError("5Ge variants");
+        int count=0;
+        for(int y=0;y<42;y++)for(int x=0;x<em.width;x++){
+            int pix=em.pixels[y*em.width+x];
+            if(x<48&&pix!=native5g.pixels[y*48+x])throw new AssertionError("5Ge native prefix changed");
+            if(x>=49&&(pix>>>24)!=0){
+                count++;
+                if(y<13||y>=36||(pix&0xFFFFFF)!=0xFFFFFF)throw new AssertionError("suffix bounds/color");
+            }
+        }
+        if(count==0)throw new AssertionError("empty e");
+        names.add(extra);
+        if(names.size()!=14)throw new AssertionError("14 glyphs");
+        System.out.println("14 T-Mobile pairs, original 5G mask, 5Ge suffix, defaults and UC tint tests passed");
     }
 }

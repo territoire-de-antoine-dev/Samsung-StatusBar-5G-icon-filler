@@ -9,8 +9,8 @@ final class TmoPack {
     static final String MONO="t-mobile", COLOR="t-mobile_colored";
     static final int MAGENTA=0xE20074;
     private static final String MP="sexy_tmo_", CP="sexy_tmo_color_";
-    private static final String[] KEYS={"1x","2g","3g","4g","4g_plus","lte","lte_plus","e","g","h","h_plus","5g","5g_uc"};
-    private static final String[] LABELS={"1X","2G","3G","4G","4G+","LTE","LTE+","E","G","H","H+","5G","5GUC"};
+    private static final String[] KEYS={"1x","2g","3g","4g","4g_plus","lte","lte_plus","e","g","h","h_plus","5g","5g_uc","5ge"};
+    private static final String[] LABELS={"1X","2G","3G","4G","4G+","LTE","LTE+","E","G","H","H+","5G","5GUC","5Ge"};
     static boolean carrier(String c){return MONO.equals(c)||COLOR.equals(c);}
     static String key(String n){
         if(n==null)return "";
@@ -25,6 +25,8 @@ final class TmoPack {
         ArrayList<String> out=new ArrayList<>();if(!carrier(carrier))return out;
         String k="5g_adv".equals(group)?"5g_uc":"hplus".equals(group)?"h_plus":group;
         for(String v:KEYS)if(v.equals(k)){out.add((COLOR.equals(carrier)?CP:MP)+k);break;}
+        // Optional cosmetic alternative, never the default for any RAT.
+        if("5g".equals(group))out.add((COLOR.equals(carrier)?CP:MP)+"5ge");
         return out;
     }
     static final class Mask {
@@ -58,6 +60,7 @@ final class TmoPack {
             m.put("U",new Mask(20,30,"eNq9klENwzAMRE1hFEwhFELBFEphFEKhFEIhFEzBFEwha32utk6TNqnS7se+J8U5K+m+SZlCbLvrPndVsBLGLEr5wOpX5j8yu8D8Qj77Q74Tq2AaRcAkzBhRVrAVpkXxWK4g2IIR04RZMHtbPpvpno0S3eebFqKbnZE+Qx3CbST+gjI9cT9Qz48T59swHS2f4AHB1XWI"));
             m.put("C",new Mask(20,30,"eNptklEVBCEIRalgBStsBStYgQpTwQpUsIIVrEAFK7gzAqvO+n70XIGHIsBQSKWWFGAq1i6q0VDqU/SPFMa+6053/GIMgLq7AlYLLIL8XcXJPvs21s9w83IuqUW7uigRIQ12wapi/ot4Kbczv7Fh2w7sFXfKrQePfOglrS8JxJW5BHuf6chOjHEg1CQp2J6KsWnxYCMjuXpvzrqZSs+4d/SEvWeprdKC8Pc3bJ51+TEOMzfOmvcFwqc3+Q=="));
             m.put("native5g",new Mask(48,42,"eNpjYBgFBEHXAWTgjZDwn7ztxvc3F2bYoqq/8h8ZpMCE7a/DxS76IKv/hlV9F4roTIRykf/Y1C9HFf2/Fq7eFJv6jP/ooBSmPgTEu+AAA5IgMWmoGy9XexVsgGqQgqovAXHmowbBMoiSXDAnHsKZAJWbAuJUoihXhKhognKrwLynUN4WECcYRX0DWMErDiiXB+I6TaTg12PQcjCAqz8Flm+A8/eB+dEQzhcQ2+0qiLw5SQYkwgFxjhZcvZqptoIoN7bgfway1BrMfI899ZigBvMnQwaGJDDrBHb1IWjxco6BoQjM2ACRh0eMgxEi+P8/8WIQXAXRYMvQDKaXQdQjTDqJCP7PYH/uBAtPhya1FdjVhzUAgQeY6QYWvsdQDaa3YlePmbIZssHUKcLqb4DFBQLB1BdoXIPAW+zqD4MVystBzFNCsxhTPSRn8jC8AtPZcHFNHO75DhL+yMCwACx/Hi5eh1CfAGZmgoUtYOHiAHFQKFS54HuEejukuF8KZhcBWZCi4bM/RP3G/0iKPoLZqy14XSCZ6oMAUNAZGoRHCj0d0i7/R1bfi5Z+8sCiK/5jAoh6njsogtsgTuC+hCK6+xQiAlVeIkmcEoD6UeYhkuhBziNI4SmxDVGMccDDkHsCXHQLA8MRlPCXzt4ELGm3FEqjxIZU3q5bn/7/vwMqVQzh6X8U4AEA58zOug=="));
+            m.put("e",new Mask(22,23,"eJxlUb9Lw0AUfpe0oYMWB9sibaHqrqu/KHRRoYMoXYujdFJXp2IpOLqIg5MiFKQ4CArWKoqtQ1AHISCif0Kt1VYxudzz5dKA4gfJ5X333fty3wMApgBMFY70+8pmOgCMgQN6L1zb6OJhURL0aLtUcpvABeJhkCimaMdoceRcCM7RtrDWqzAV9tBE7Hag5RtLoMK8S97kJsezFRQCLZwG/52gc7gujWGZPrmoQpJ2OR5AF1skFeZokThbpMOR/lA4Eo0mLTLFtTPHQTQbjcZrs9lqvVHFsfzo2Xsgrbh9QoH/YBiO1m576Hx2Oh/t2gl54ftILB5zEE8MDg8l4qE8Nec4A38xxp3/rQFofp/mg+JpITsRUVVd3m0nKDUr0qzuhzk3h+f8bGrpnDKzvjBH8exTTNTEy8zEKlOYErhEyyYRhU69TDTCNDIGPaXfs7gaAMWdW6buXfBl1SdJd8apjYquX2xn+kCSP/1bNGI="));
             return m;
         }
     }
@@ -75,6 +78,13 @@ final class TmoPack {
         String k=key(name);if(k.isEmpty())return null;
         Map<String,Mask> m=Artwork.GLYPHS;Mask native5g=m.get("native5g");
         if("5g".equals(k)){Image out=new Image(48);out.paste(native5g,0,0,0xFFFFFF);return out;}
+        if("5ge".equals(k)){
+            Mask e=m.get("e");
+            Image out=new Image(49+e.w+2);
+            out.paste(native5g,0,0,0xFFFFFF);
+            out.paste(e,49,36-e.h,0xFFFFFF);
+            return out;
+        }
         if("5g_uc".equals(k)){
             Mask u=m.get("U"),c=m.get("C");
             Image out=new Image(46+3+u.w+2+c.w+2);out.paste(native5g,0,0,0xFFFFFF);
