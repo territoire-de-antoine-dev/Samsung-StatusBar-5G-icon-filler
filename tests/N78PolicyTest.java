@@ -22,19 +22,19 @@ public final class N78PolicyTest {
         check(link(true,true,13,3)==NR_UP&&link(true,true,20,0)==NR_UP,"NSA and SA");
         check(link(true,true,13,2)==NR_DOWN&&link(true,false,13,3)==NR_DOWN,"availability not connection");
         check(link(false,false,-1,-1)==NR_UNKNOWN,"unknown");
-        check(rangeHigh(true,true,3)&&!rangeHigh(false,true,3)&&!rangeHigh(true,false,3)&&!rangeHigh(true,true,1),"range opt-in");
-        check(d(ABSENT,t,false,UNKNOWN,-1,UNKNOWN,-1,NR_UP,3,true,t,-1)==SERVICE_INFERRED,"Samsung partial PCC: false negative fixed");
-        check(d(UNKNOWN,t,true,UNKNOWN,-1,UNKNOWN,-1,NR_UNKNOWN,3,true,t,-1)==PCC_RANGE_INFERRED,"serving NR plus high");
+        check(!rangeHigh(true,true,3)&&!rangeHigh(false,true,3)&&!rangeHigh(true,false,3)&&!rangeHigh(true,true,1),"range opt-in");
+        check(d(ABSENT,t,false,UNKNOWN,-1,UNKNOWN,-1,NR_UP,3,true,t,-1)==NORMAL,"stale HIGH range must not enable UC on n28");
+        check(d(UNKNOWN,t,true,UNKNOWN,-1,UNKNOWN,-1,NR_UNKNOWN,3,true,t,-1)==NORMAL,"NR without explicit band not enough");
         check(d(ABSENT,t,false,UNKNOWN,-1,UNKNOWN,-1,NR_UNKNOWN,3,true,t,-1)==NORMAL,"high without serving NR");
         check(d(ABSENT,t,false,UNKNOWN,-1,UNKNOWN,-1,NR_UP,1,false,t,-1)==NORMAL,"n28/low");
         check(d(ABSENT,t,false,UNKNOWN,-1,UNKNOWN,-1,NR_UP,3,false,t,-1)==NORMAL,"opt-in off/roaming");
         check(d(OTHER,t,true,UNKNOWN,-1,UNKNOWN,-1,NR_UP,3,true,t,-1)==NORMAL,"explicit PCC other veto");
         check(d(ABSENT,t,false,OTHER,t,UNKNOWN,-1,NR_UP,3,true,t,-1)==NORMAL,"cell other veto");
         check(d(MATCH,t,true,UNKNOWN,-1,UNKNOWN,-1,NR_UNKNOWN,-1,false,-1,-1)==PCC_CONFIRMED,"exact PCC");
-        check(d(ABSENT,t,false,MATCH,t-1,UNKNOWN,-1,NR_UP,3,true,t,-1)==CELL_CONFIRMED,"fresh cell corroborated");
+        check(d(ABSENT,t,false,MATCH,t-1,UNKNOWN,-1,NR_UP,3,true,t,-1)==NORMAL,"older cell after PCC omission");
         check(d(ABSENT,t,false,MATCH,t-1,UNKNOWN,-1,NR_UNKNOWN,-1,false,-1,-1)==NORMAL,"old cell after omission");
         check(d(ABSENT,t,false,MATCH,t+1,UNKNOWN,-1,NR_UNKNOWN,-1,false,-1,-1)==CELL_CONFIRMED,"new direct cell");
-        check(d(ABSENT,t,false,UNKNOWN,-1,MATCH,t,NR_UP,3,true,t,-1)==REG_CONFIRMED,"PS NR identity");
+        check(d(ABSENT,t,false,UNKNOWN,-1,MATCH,t,NR_UP,3,true,t,-1)==NORMAL,"equal-time PCC omission blocks old registration");
         check(d(MATCH,t,true,MATCH,t,UNKNOWN,-1,NR_DOWN,3,true,t,t)==NORMAL,"loss revokes old evidence");
         check(d(MATCH,t+1,true,UNKNOWN,-1,UNKNOWN,-1,NR_DOWN,3,false,t,t)==PCC_CONFIRMED,"fresh direct recovery");
         check(d(ABSENT,t,false,UNKNOWN,-1,UNKNOWN,-1,NR_UP,3,true,NOW-RANGE_MAX_AGE_MS,-1)==NORMAL,"expired high");
@@ -43,6 +43,10 @@ public final class N78PolicyTest {
         check(decision(false,true,NOW,MATCH,t,true,UNKNOWN,-1,UNKNOWN,-1,NR_UP,3,true,t,-1)==NORMAL,"dual SIM");
         check(decision(true,false,NOW,MATCH,t,true,UNKNOWN,-1,UNKNOWN,-1,NR_UP,3,true,t,-1)==NORMAL,"data off");
         check(targetGroup("lte")&&targetGroup("5g")&&!targetGroup("roaming")&&!targetGroup("hplus"),"RAT-only");
+        check(d(MATCH,t,true,OTHER,t+1,UNKNOWN,-1,NR_UP,3,true,t,-1)==NORMAL,"n28 contradiction veto");
+        check(d(MATCH,t,true,UNKNOWN,-1,UNKNOWN,-1,NR_UP,1,false,t+1,-1)==NORMAL,"low range clears stale n78");
+        check(d(ABSENT,t,false,UNKNOWN,-1,MATCH,t+1,NR_UP,3,false,t+1,-1)==REG_CONFIRMED,"new direct registration");
+        check(d(UNKNOWN,t,true,UNKNOWN,-1,UNKNOWN,-1,NR_UP,3,true,t,-1)==NORMAL,"unknown band cannot promote");
         System.out.println("N78 fusion tests: partial PCC, NSA/SA, exact evidence, Free fallback, loss, expiration and SIM guards passed");
     }
 }

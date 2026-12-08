@@ -6,6 +6,11 @@ final class DataIconGeometry {
     private DataIconGeometry(int width,int height,int left,int top,int iw,int ih){
         this.width=width;this.height=height;this.left=left;this.top=top;inkWidth=iw;inkHeight=ih;
     }
+    static int commonWidth(int w,int h,int normalW,int normalH,int advancedW,int advancedH,int targetHeight,int sidePadding,int maxWidth){
+        DataIconGeometry low=centered(w,h,normalW,normalH,targetHeight,sidePadding,maxWidth);
+        DataIconGeometry high=centered(w,h,advancedW,advancedH,targetHeight,sidePadding,maxWidth);
+        return Math.max(low.width,high.width);
+    }
     static DataIconGeometry centered(int w,int h,int iw,int ih,int targetHeight,int sidePadding,int maxWidth){
         if(w<=0||h<=0||iw<=0||ih<=0)throw new IllegalArgumentException("Invalid dimensions");
         int pad=Math.max(0,sidePadding);

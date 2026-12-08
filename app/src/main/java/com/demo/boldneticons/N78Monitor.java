@@ -41,7 +41,7 @@ final class N78Monitor {
     private Cells cells;
     private Display display;
     private boolean stateRegistered,physicalRegistered,cellRegistered,displayRegistered;
-    N78Monitor(Context c,boolean allowFreeRange){context=c;this.allowFreeRange=allowFreeRange;}
+    N78Monitor(Context c,boolean allowFreeRange){context=c;this.allowFreeRange=false;}
     boolean isN78Active(){return active;}
     void track(Drawable d){synchronized(views){views.put(d,Boolean.TRUE);}}
     void start(){main.post(()->guard("start",()->{
@@ -75,7 +75,7 @@ final class N78Monitor {
         physicalRegistered=register(channels,"PhysicalChannelConfig");
         cellRegistered=register(cells,"CellInfo");
         displayRegistered=register(display,"DisplayInfo");
-        if(!stateRegistered||(!physicalRegistered&&!cellRegistered&&!allowFreeRange)){
+        if(!stateRegistered){
             stop("permissions radio insuffisantes");return;
         }
         log("Observateur actif : SIM data unique ; PCC="+physicalRegistered+" CellInfo="+cellRegistered+" DisplayInfo="+displayRegistered);
@@ -204,7 +204,7 @@ final class N78Monitor {
         nrLink=N78Policy.link(psKnown,psRegistered,psRat,nrState);
         serviceAt=now;
         if(nrLink==N78Policy.NR_DOWN){recordLoss();}
-        else if(nrRange==1||nrRange==2){
+        else if(nrRange==1||nrRange==2||nrRange==4){
             // A fresh below-3-GHz range contradicts older 3.5-GHz evidence.
             if(physical==N78Policy.MATCH){physical=N78Policy.UNKNOWN;physicalAt=-1;}
             if(cell==N78Policy.MATCH){cell=N78Policy.UNKNOWN;cellAt=-1;}
@@ -237,8 +237,9 @@ final class N78Monitor {
                 }
                 physical=match?N78Policy.MATCH:!nr?N78Policy.ABSENT:unknown?N78Policy.UNKNOWN:ambiguous?N78Policy.AMBIGUOUS:N78Policy.OTHER;
                 physicalNr=nr;physicalAt=SystemClock.elapsedRealtime();
+                // Never retain an earlier direct PCC band when this list omits it.
                 // Do not erase an independent ServiceState NR-connected report on a partial PCC.
-                if(physical==N78Policy.OTHER){cell=N78Policy.UNKNOWN;cellAt=-1;}
+                if(physical==N78Policy.OTHER){cell=N78Policy.UNKNOWN;cellAt=-1;regBand=N78Policy.UNKNOWN;regAt=-1;}
                 evaluate("PCC");
             });
         }

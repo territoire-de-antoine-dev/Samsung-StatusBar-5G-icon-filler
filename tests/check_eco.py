@@ -44,4 +44,7 @@ assert 'new N78Drawable.State' in src
 assert 'DisplayInfoListener' in radio and 'getNetworkRegistrationInfoList()' in radio
 assert 'recordLoss()' in radio and 'setAccessible(' not in radio
 assert 'getServiceState()' not in radio
-print("4.9.2 static geometry and event-only radio source guards passed")
+assert 'DataIconGeometry.commonWidth(' in src
+assert 'new N78Monitor(context,false)' in src
+assert 'freeRangeFallback=new CheckBox' not in ui
+print("4.9.3 strict evidence and shared geometry guards passed")

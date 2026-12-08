@@ -6,9 +6,9 @@ final class N78Policy {
     // Decision values encode provenance, not a radio technology or display override.
     static final int NORMAL=0, PCC_CONFIRMED=1, CELL_CONFIRMED=2, SERVICE_INFERRED=3, PCC_RANGE_INFERRED=4, REG_CONFIRMED=5;
     static final int NR_UNKNOWN=-1, NR_DOWN=0, NR_UP=1;
-    static final long RANGE_MAX_AGE_MS=60000L;
-    static final long CELL_MAX_AGE_MS=30000L;
-    static final long PHYSICAL_MAX_AGE_MS=120000L;
+    static final long RANGE_MAX_AGE_MS=15000L;
+    static final long CELL_MAX_AGE_MS=10000L;
+    static final long PHYSICAL_MAX_AGE_MS=15000L;
     static boolean serving(int status){return status==1||status==2;}
     // Android network types: UNKNOWN=0, LTE=13, LTE_CA=19, NR=20.
     static boolean dataRatEligible(int rat){return rat==0||rat==13||rat==19||rat==20;}
@@ -28,9 +28,7 @@ final class N78Policy {
         return (hasChannel||hasFrequency)?AMBIGUOUS:UNKNOWN;
     }
     static boolean fresh(long now,long stamp,long max){return stamp>=0&&stamp<=now&&now-stamp<max;}
-    static boolean rangeHigh(boolean optedIn,boolean homeFree,int range){
-        return optedIn&&homeFree&&range==3;
-    }
+    static boolean rangeHigh(boolean optedIn,boolean homeFree,int range){return false;}
     static boolean lte(int rat){return rat==13||rat==19;}
     // SA is registered NR; NR_STATE_CONNECTED=3 describes NSA.
     // Unknown or missing registration is not equivalent to explicit loss.
@@ -51,24 +49,14 @@ final class N78Policy {
         boolean c=fresh(now,cellAt,CELL_MAX_AGE_MS)&&cellAt>lossAt;
         boolean r=fresh(now,regAt,RANGE_MAX_AGE_MS)&&regAt>lossAt;
         boolean s=fresh(now,serviceAt,RANGE_MAX_AGE_MS)&&serviceAt>lossAt;
-        // A later explicit loss invalidates older positives. A later direct positive
-        // can recover without waiting for the asynchronously delivered ServiceState.
-        if(p&&physical==MATCH)return PCC_CONFIRMED;
-        if(p&&physical==OTHER)return NORMAL;
-        if(r&&regBand==OTHER)return NORMAL;
-        // PCC omission is not proof of disconnection in Samsung NSA. However,
-        // after an omission, an older cell sample cannot revive NR by itself.
-        boolean linkUp=s&&nrLink==NR_UP;
-        boolean pServing=p&&physicalNr&&physical!=ABSENT;
-        if(r&&regBand==MATCH)return REG_CONFIRMED;
-        if(c&&cell==MATCH&&(!(p&&physical==ABSENT)||linkUp||cellAt>physicalAt))
-            return CELL_CONFIRMED;
-        if(c&&cell==OTHER)return NORMAL;
-        if(!s||!highAllowed||nrRange!=3)return NORMAL;
-        if(linkUp)return SERVICE_INFERRED;
-        // A real serving NR PCC, even without band number, can corroborate
-        // the HIGH range if the NR-state getter is unavailable.
-        if(nrLink==NR_UNKNOWN&&pServing)return PCC_RANGE_INFERRED;
+        // Strict band evidence only. Coarse ranges and icon overrides cannot
+        // distinguish n28 from n78 during a handover with stale framework state.
+        if(s&&(nrLink==NR_DOWN||nrRange==1||nrRange==2||nrRange==4))return NORMAL;
+        if((p&&physical==OTHER)||(c&&cell==OTHER)||(r&&regBand==OTHER))return NORMAL;
+        if(p&&physical==MATCH&&physicalNr)return PCC_CONFIRMED;
+        // A newer incomplete PCC invalidates an older independent sample.
+        if(r&&regBand==MATCH&&(!p||physical!=ABSENT||regAt>physicalAt))return REG_CONFIRMED;
+        if(c&&cell==MATCH&&(!p||physical!=ABSENT||cellAt>physicalAt))return CELL_CONFIRMED;
         return NORMAL;
     }
     static String source(int decision){

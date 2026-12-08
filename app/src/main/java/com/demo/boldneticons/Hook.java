@@ -130,7 +130,7 @@ public final class Hook implements IXposedHookInitPackageResources, IXposedHookL
                         advancedRaw=IconCatalog.render(art,aw*2,ah*2);
                         if(visibleBounds(advancedRaw).isEmpty())advancedRaw=null;
                     }
-                    if(advancedRaw!=null){radio=new N78Monitor(context,config.getBoolean("freeRangeFallback",false));advancedColor=TmoPack.colored(high);}
+                    if(advancedRaw!=null){radio=new N78Monitor(context,false);advancedColor=TmoPack.colored(high);}
                 }catch(Throwable failure){advancedRaw=null;XposedBridge.log("[SexyN78] Préparation indisponible : "+failure.getClass().getSimpleName());}
                 if(radio==null)XposedBridge.log("[SexyN78] Mode inactif : deux glyphes valides requis");
             }
@@ -230,7 +230,20 @@ public final class Hook implements IXposedHookInitPackageResources, IXposedHookL
                     if(ink==null){ink=visibleBounds(nativeImage);inkBounds.put(nativeImage,ink);}
                     if(ink.isEmpty())continue;
                     Bitmap image;
-                    if(stock){
+                    if(dynamic&&hideArrows&&advancedRaw!=null&&!advancedInk.isEmpty()){
+                        // Both states reserve the widest required canvas once, avoiding
+                        // compression of UC/UW into the normal 5G label width.
+                        int common=DataIconGeometry.commonWidth(w,h,ink.width(),ink.height(),advancedInk.width(),advancedInk.height(),labelHeight,labelPadding,labelMaxWidth);
+                        DataIconGeometry geometry=DataIconGeometry.centered(common,h,ink.width(),ink.height(),labelHeight,labelPadding,common);
+                        String fitKey=renderKey+":pair:"+geometry.width+":"+geometry.height+":"+geometry.inkWidth+":"+geometry.inkHeight;
+                        image=fittedCache.get(fitKey);
+                        if(image==null){
+                            image=Bitmap.createBitmap(geometry.width,geometry.height,Bitmap.Config.ARGB_8888);
+                            new Canvas(image).drawBitmap(nativeImage,ink,new Rect(geometry.left,geometry.top,geometry.left+geometry.inkWidth,geometry.top+geometry.inkHeight),new Paint(Paint.ANTI_ALIAS_FLAG|Paint.FILTER_BITMAP_FLAG));
+                            image.setDensity(densityDpi);fittedCache.put(fitKey,image);
+                        }
+                        centered++;
+                    }else if(stock){
                         // A missing user selection must preserve the native fallback geometry.
                         image=deviceBitmap(nativeImage,ss,densityDpi,deviceBitmaps);
                     }else if(hideArrows){
@@ -326,7 +339,7 @@ public final class Hook implements IXposedHookInitPackageResources, IXposedHookL
             boolean visibilityHook=!ecoMode&&hideArrows&&!arrowViewIds.isEmpty()&&installActivityViewHook();
             long retained=0;
             for(Bitmap image:loaders.keySet())retained+=image.getAllocationByteCount();
-            XposedBridge.log(TAG+"4.9.2 "+(ecoMode?"eco":"compat")+"; replacements="+ids.size()+"; arrow resources="+arrows+"; arrow view ids="+arrowViewIds.size()+"; unique final bitmaps="+loaders.size()+"; bitmap bytes="+retained+"; layouts="+layouts+"; skipped="+skipped+"; CHN signals="+nativeSignals.size()+"; global view hooks="+(visibilityHook?"visibility only":"disabled")+"; centered labels="+centered+"; protected roaming=true");
+            XposedBridge.log(TAG+"4.9.3 "+(ecoMode?"eco":"compat")+"; replacements="+ids.size()+"; arrow resources="+arrows+"; arrow view ids="+arrowViewIds.size()+"; unique final bitmaps="+loaders.size()+"; bitmap bytes="+retained+"; layouts="+layouts+"; skipped="+skipped+"; CHN signals="+nativeSignals.size()+"; global view hooks="+(visibilityHook?"visibility only":"disabled")+"; centered labels="+centered+"; protected roaming=true");
         } catch(Throwable t) {XposedBridge.log(TAG+"Stock fallback: "+t);}
         finally{context=null;systemResources=null;}
     }
