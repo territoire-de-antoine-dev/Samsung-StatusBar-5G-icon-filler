@@ -86,10 +86,11 @@ final class TmoPack {
             return out;
         }
         if("5g_uc".equals(k)){
-            Mask u=m.get("U"),c=m.get("C");
-            Image out=new Image(46+3+u.w+2+c.w+2);out.paste(native5g,0,0,0xFFFFFF);
+            // iPhone-style UC: U above C, with four transparent rows between them.
+            Mask uc=new Mask(14,30,"eNqdj7tLgmEUxp/3+75E7TIUQRBIF4KGlnALivagsSWof6CcGiIqaakQi4LGIESytpocigYH6eJQQhJdyMEizcEwIW/f+/R+GjS0dabzO5fnPMebTt84IAzMZt6eXZtkptGiBbLY45cy5bRoXpqf3X7ypU6Uhb/0+ksbqmepiBr5JLNOw7BjkTLvmmGF4wC0KymTjr5SxfxYHpuMsMhdYJ2SVlSY6xKa8H3ViNduaBAYXDuNxw6m7Qr+HTraPOG7h+j2ECB0TCTrF6qBFmBKJaVYNMcyT/TeQpXnA0BnSFXntmi+t0PT0LB/fLR0KxmADT8+0uSqZlgv6Zounsg92IRQPQFxKM1shzXUeplIhIZZYny0yeGOKE0P/Na3KeWgzLDy4s3XvZjBZrWJ/pWz+8eLnRGl8w0ZJbi8");
+            Image out=new Image(49+uc.w+2);out.paste(native5g,0,0,0xFFFFFF);
             int rgb=colored(name)?MAGENTA:0xFFFFFF;
-            out.paste(u,49,36-u.h,rgb);out.paste(c,49+u.w+2,36-c.h,rgb);return out;
+            out.paste(uc,49,6,rgb);return out;
         }
         String label=null;for(int i=0;i<KEYS.length;i++)if(KEYS[i].equals(k))label=LABELS[i];
         int width=4+2*(label.length()-1);
