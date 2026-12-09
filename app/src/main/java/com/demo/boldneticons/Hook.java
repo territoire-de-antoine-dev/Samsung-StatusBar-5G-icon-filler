@@ -127,7 +127,7 @@ public final class Hook implements IXposedHookInitPackageResources, IXposedHookL
             if(smartRequested&&android.os.Build.VERSION.SDK_INT>=31&&! "original".equals(carrier)){
                 String high=selectedByGroup.get("5g_adv"),normal=selectedByGroup.get("5g");
                 if(high!=null&&normal!=null)try{
-                    Drawable art=TmoPack.owns(high)?TmoGlyph.create(r,high):FreePack.owns(high)?FreeGlyph.create(r,high,reserve):r.getDrawable(IconCatalog.id(r,high),null);
+                    Drawable art=TmoPack.owns(high)?TmoGlyph.create(r,high):FreePack.owns(high)?FreeGlyph.create(r,high,reserve):VzwEnhancedPack.owns(high)?VzwEnhancedGlyph.create(r,high):r.getDrawable(IconCatalog.id(r,high),null);
                     int aw=art.getIntrinsicWidth(),ah=art.getIntrinsicHeight();
                     if(aw>0&&ah>0&&aw<=512&&ah<=512){
                         advancedRaw=IconCatalog.render(art,aw*2,ah*2);
@@ -187,7 +187,7 @@ public final class Hook implements IXposedHookInitPackageResources, IXposedHookL
                     }
                     if("original".equals(carrier)||IconCatalog.activity(src))continue;
                     if(IconCatalog.signalKey(src)!=null){
-                        if(RegionalProfiles.documented(carrier)||IconSelection.CUSTOM.equals(carrier)||FreePack.CARRIER.equals(carrier)||TmoPack.carrier(carrier))continue;
+                        if(RegionalProfiles.documented(carrier)||IconSelection.CUSTOM.equals(carrier)||FreePack.CARRIER.equals(carrier)||TmoPack.carrier(carrier)||VzwEnhancedPack.carrier(carrier))continue;
                         String match=IconCatalog.signalTarget(sources,src,carrier);
                         int to=resourceId(r,resourceIds,match);
                         if(to==0||from==to)continue;
@@ -209,7 +209,10 @@ public final class Hook implements IXposedHookInitPackageResources, IXposedHookL
                     if(stock)dst=src;
                     String source=stock?"original":sourceByGroup.get(targetGroup);
                     boolean tmo=TmoPack.carrier(source);
-                    boolean fan=FreePack.CARRIER.equals(source)||tmo;
+                    // Native hybrid entries deliberately take the existing native-resource path.
+                    if(VzwEnhancedPack.carrier(source)&&"hplus".equals(targetGroup)&&IconCatalog.token(src,"3g_plus")&&"H+".equals(VzwEnhancedPack.label(dst)))dst=VzwEnhancedPack.threeGPlus();
+                    boolean enhanced=VzwEnhancedPack.carrier(source)&&VzwEnhancedPack.owns(dst);
+                    boolean fan=FreePack.CARRIER.equals(source)||tmo||enhanced;
                     // Keep stock signal/roaming separate. Recenter data labels when arrows are hidden.
                     // Reuse a single rendered bitmap per selected drawing and geometry.
                     int targetId=fan?0:resourceId(r,resourceIds,dst);
@@ -219,7 +222,7 @@ public final class Hook implements IXposedHookInitPackageResources, IXposedHookL
                     Bitmap nativeImage=rendered.get(renderKey);
                     if(nativeImage==null){
                         Drawable target;
-                        if(fan){target=tmo?TmoGlyph.create(r,dst):FreeGlyph.create(r,dst,reserve);if(target==null)continue;}
+                        if(fan){target=tmo?TmoGlyph.create(r,dst):enhanced?VzwEnhancedGlyph.create(r,dst):FreeGlyph.create(r,dst,reserve);if(target==null)continue;}
                         else target=r.getDrawable(targetId,null);
                         int tw=target.getIntrinsicWidth(),th=target.getIntrinsicHeight();
                         if(tw<=0||th<=0||tw>512||th>512)continue;
