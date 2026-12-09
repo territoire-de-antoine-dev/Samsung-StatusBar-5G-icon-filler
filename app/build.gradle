@@ -8,8 +8,8 @@ android {
         applicationId 'com.demo.boldneticons'
         minSdk 26
         targetSdk 34
-        versionCode 35
-        versionName '4.9.9'
+        versionCode 36
+        versionName '4.9.10'
     }
     compileOptions {
         sourceCompatibility JavaVersion.VERSION_1_8
