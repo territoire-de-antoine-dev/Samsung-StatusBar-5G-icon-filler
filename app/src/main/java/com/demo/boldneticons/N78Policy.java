@@ -8,6 +8,8 @@ final class N78Policy {
     static final int NR_UNKNOWN=-1, NR_DOWN=0, NR_UP=1;
     static final long RANGE_MAX_AGE_MS=15000L;
     static final long CELL_MAX_AGE_MS=10000L;
+    // Coarse HIGH is an inference, not an explicit band observation.
+    static final long INFERRED_MAX_AGE_MS=30000L;
     // PCC is a replace-on-change snapshot, not a periodic measurement.
     static final long UNTIL_NEXT_EVENT=Long.MAX_VALUE;
     static boolean serving(int status){return status==1||status==2;}
@@ -35,7 +37,7 @@ final class N78Policy {
             case PCC_CONFIRMED:return UNTIL_NEXT_EVENT;
             case CELL_CONFIRMED:return cellAt+CELL_MAX_AGE_MS;
             case REG_CONFIRMED:return regAt+RANGE_MAX_AGE_MS;
-            case PCC_RANGE_INFERRED:return UNTIL_NEXT_EVENT;
+            case PCC_RANGE_INFERRED:return physicalAt+INFERRED_MAX_AGE_MS;
             default:return -1;
         }
     }
@@ -90,14 +92,14 @@ final class N78Policy {
         if((p&&physical==OTHER)||(c&&cell==OTHER)||(r&&regBand==OTHER))return NORMAL;
         if(p&&physical==MATCH&&physicalNr)return PCC_CONFIRMED;
         // A newer incomplete PCC invalidates an older independent sample.
-        if(r&&regBand==MATCH&&(!p||physical!=ABSENT||regAt>physicalAt))return REG_CONFIRMED;
-        if(c&&cell==MATCH&&(!p||physical!=ABSENT||cellAt>physicalAt))return CELL_CONFIRMED;
+        if(r&&regBand==MATCH&&(!p||regAt>physicalAt))return REG_CONFIRMED;
+        if(c&&cell==MATCH&&(!p||cellAt>physicalAt))return CELL_CONFIRMED;
         // Require a serving NR PCC that itself reports HIGH, not just global ServiceState.
-        // Both PCC and ServiceState are change notifications. The latest PCC
-        // remains current until replaced or revoked by a contradictory event.
+        // An explicit PCC band persists across quiet callbacks. Coarse HIGH
+        // expires unless a new PCC arrives; no other callback renews it.
         // CellInfo timestamps and registration identity retain their age limits.
         // Neither the display override nor a global HIGH range can promote UC.
-        if(p&&physicalNr&&pccHigh&&nrLink==NR_UP&&nrRange==3&&highAllowed
+        if(p&&fresh(now,physicalAt,INFERRED_MAX_AGE_MS)&&physicalNr&&pccHigh&&nrLink==NR_UP&&nrRange==3&&highAllowed
             &&(physical==UNKNOWN||physical==AMBIGUOUS))return PCC_RANGE_INFERRED;
         return NORMAL;
     }
