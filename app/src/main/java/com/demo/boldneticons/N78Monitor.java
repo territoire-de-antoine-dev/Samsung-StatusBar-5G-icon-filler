@@ -28,7 +28,7 @@ final class N78Monitor {
     private final WeakHashMap<Drawable,Boolean> views=new WeakHashMap<>();
     private final Runnable expiry=()->guard("expiration",()->evaluate("expiration"));
     private volatile int mode;
-    private int nrCountForLabel, n28CountForLabel, lteBandsForLabel, lteChannelsForLabel;
+    private int nrCountForLabel, n28CountForLabel, lteBandsForLabel, lteChannelsForLabel, wideForLabel, lowForLabel;
     private long labelAt=-1;
     private volatile long activeUntil=-1;
     private int lastNrPci=-1;
@@ -100,7 +100,7 @@ final class N78Monitor {
     private void clearEvidence(){
         physical=cell=N78Policy.UNKNOWN;physicalNr=false;physicalHigh=false;physicalAt=cellAt=-1;
         lastNrPci=-1;lastNrPresent=false;
-        nrCountForLabel=n28CountForLabel=lteBandsForLabel=lteChannelsForLabel=0;labelAt=-1;
+        nrCountForLabel=n28CountForLabel=lteBandsForLabel=lteChannelsForLabel=wideForLabel=lowForLabel=0;labelAt=-1;
         clearService();main.removeCallbacks(expiry);
     }
     /** Invalidate older positives permanently. Their expiry must not revive UC. */
@@ -234,7 +234,7 @@ final class N78Monitor {
             serviceAt=now;
         }
         homeFree=false;
-        if(allowFreeRange)try{
+        try{
             if(plmn==null||plmn.isEmpty())plmn=service.getOperatorNumeric();
             boolean inService=psKnown?psRegistered:service.getState()==ServiceState.STATE_IN_SERVICE;
             homeFree=pinned!=null&&!psRoaming&&!service.getRoaming()&&inService
@@ -257,14 +257,14 @@ final class N78Monitor {
                 StringBuilder details=new StringBuilder();
                 long now=SystemClock.elapsedRealtime();
                 if(list==null||list.isEmpty()){
-                    nrCountForLabel=n28CountForLabel=lteBandsForLabel=lteChannelsForLabel=0;labelAt=now;
+                    nrCountForLabel=n28CountForLabel=lteBandsForLabel=lteChannelsForLabel=wideForLabel=lowForLabel=0;labelAt=now;
                     if(lastNrPresent)invalidateOlder(now);
                     lastNrPresent=false;lastNrPci=-1;
                     physical=N78Policy.ABSENT;physicalNr=false;physicalHigh=false;physicalAt=now;
                     evaluate("PCC vide : ancienne preuve révoquée");return;
                 }
                 java.util.HashSet<Integer> lteBands=new java.util.HashSet<>(),lteChannels=new java.util.HashSet<>();
-                int n28=0;
+                int n28=0,wide=0,low=0;
                 for(PhysicalChannelConfig p:list){
                     if(p==null||!N78Policy.serving(p.getConnectionStatus()))continue;
                     if(p.getNetworkType()==TelephonyManager.NETWORK_TYPE_LTE){int b=p.getBand(),c=p.getDownlinkChannelNumber();if(b>0&&b<=256)lteBands.add(b);if(c>=0&&c<=262143)lteChannels.add(c);continue;}
@@ -274,6 +274,8 @@ final class N78Monitor {
                     if(RadioLabelPolicy.isN28(band,channel,frequency))n28++;
                     int range=readGetter(pccRangeGetter,p);
                     int bw=p.getCellBandwidthDownlinkKhz();
+                    if(RadioLabelPolicy.wideHigh(band,channel,frequency,range,bw))wide++;
+                    if(RadioLabelPolicy.lowNarrow(band,channel,frequency,range,bw))low++;
                     narrow|=N78Policy.narrowFreeCarrier(bw);
                     // PCI may be redacted by Android; it is only a local handover hint.
                     int value=p.getPhysicalCellId();
@@ -300,7 +302,7 @@ final class N78Monitor {
                 String summary=nr?details.toString():"aucune NR servante rapportée";
                 if(!summary.equals(lastPccDetails)){lastPccDetails=summary;log("PCC brut (sans identifiant) : "+summary);}
                 physicalNr=nr;physicalAt=now;
-                nrCountForLabel=nrCount;n28CountForLabel=n28;lteBandsForLabel=lteBands.size();lteChannelsForLabel=lteChannels.size();labelAt=now;
+                nrCountForLabel=nrCount;n28CountForLabel=n28;lteBandsForLabel=lteBands.size();lteChannelsForLabel=lteChannels.size();wideForLabel=wide;lowForLabel=low;labelAt=now;
                 // Latest serving PCC can use unchanged connected/home-network context.
                 // No prior band observation is carried into a new PCC.
                 evaluate("PCC");
@@ -344,16 +346,20 @@ final class N78Monitor {
         if(!N78Policy.fresh(now,regAt,N78Policy.RANGE_MAX_AGE_MS)){regBand=N78Policy.UNKNOWN;regAt=-1;}
         int decision=stopped?N78Policy.NORMAL:N78Policy.decision(eligible,connected,now,
             physical,physicalAt,physicalNr,cell,cellAt,regBand,regAt,nrLink,nrRange,highAllowed,serviceAt,lossAt,physicalHigh);
-        boolean next=decision!=N78Policy.NORMAL&&!N78Policy.inferred(decision);
-        boolean labelCurrent=labelAt>=0&&labelAt<=now;
+        boolean exact=decision!=N78Policy.NORMAL&&!N78Policy.inferred(decision);
+        boolean labelCurrent=labelAt>=0&&labelAt<=now&&labelAt>lossAt;
+        boolean wide=physicalNr&&physicalHigh&&RadioLabelPolicy.freeWide(homeFree,labelCurrent,nrCountForLabel,wideForLabel,nrLink,nrRange);
+        boolean low=RadioLabelPolicy.freeLow(homeFree,labelCurrent,nrCountForLabel,lowForLabel,nrLink,nrRange);
+        boolean next=exact||wide;
         int chosen=RadioLabelPolicy.choose(!stopped&&eligible&&connected,next,
-            labelCurrent?nrCountForLabel:0,labelCurrent?n28CountForLabel:0,
+            labelCurrent?nrCountForLabel:0,labelCurrent?(low?1:n28CountForLabel):0,
             labelCurrent?lteBandsForLabel:0,labelCurrent?lteChannelsForLabel:0,
             nrLink,psRat,labelCurrent&&labelAt>lossAt);
-        activeUntil=chosen==RadioLabelPolicy.ADVANCED?N78Policy.deadline(decision,physicalAt,cellAt,regAt,serviceAt):chosen==RadioLabelPolicy.EVOLUTION?N78Policy.UNTIL_NEXT_EVENT:-1;
+        activeUntil=chosen==RadioLabelPolicy.ADVANCED?(exact?N78Policy.deadline(decision,physicalAt,cellAt,regAt,serviceAt):N78Policy.UNTIL_NEXT_EVENT):chosen==RadioLabelPolicy.EVOLUTION?N78Policy.UNTIL_NEXT_EVENT:-1;
         setMode(chosen);
-        String proof=next?(N78Policy.inferred(decision)?"déduite":"confirmée"):"non confirmée";
-        String msg="label="+chosen+" ; n78="+next+" ; source="+N78Policy.source(decision)+" ; preuve="+proof+
+        String proof=exact?"confirmée":wide||low?"déduite (Free, plage et largeur)":"non confirmée";
+        String msg="label="+chosen+" ; n78="+next+" ; source="+(wide&&!exact?"FREE_WIDE_HIGH":low?"FREE_LOW_10MHZ":N78Policy.source(decision))+" ; preuve="+proof+
+            " ; PCC_NR_COUNT="+nrCountForLabel+" ; WIDE_HIGH="+wideForLabel+" ; LOW_10="+lowForLabel+
             " ; data="+connected+" ; SIM unique="+eligible+" ; PCC="+N78Policy.label(physical)+
             " ; CellInfo="+N78Policy.label(cell)+" ; NR_STATE="+nrState+" ; NR_RANGE="+nrRange+
             " ; NR_LINK="+nrLink+" ; PCC_HIGH="+physicalHigh+" ; DISPLAY="+displayRat+"/"+displayOverride;
