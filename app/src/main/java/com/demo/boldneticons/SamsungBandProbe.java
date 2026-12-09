@@ -11,7 +11,8 @@ import de.robv.android.xposed.XposedBridge;
 import de.robv.android.xposed.XposedHelpers;
 
 /** Optional read-only diagnostic, scoped exclusively to the supplied Samsung UI APK.
- * Never starts ServiceMode, sends a RIL message, changes the radio or supplies icon evidence.
+ * Never starts ServiceMode, sends a RIL message or changes the radio.
+ * Experimental foreground-only bridge supplies short-lived, filtered screen evidence.
  */
 final class SamsungBandProbe {
     static final String PACKAGE="com.sec.android.RilServiceModeApp";
@@ -49,6 +50,7 @@ final class SamsungBandProbe {
                             Object row=rows.getItem(i);
                             if(row instanceof CharSequence)sample.accept((CharSequence)row);
                         }
+                        SamsungRadioBridge.publish(a,sample.activeBand(),sample.activeChannel(),now);
                         String report=sample.report();
                         if(!report.equals(last)){last=report;log(report+" ; écran ServiceMode uniquement");}
                     }catch(Throwable failure){failed=true;log("lecture arrêtée : "+failure.getClass().getSimpleName());}
