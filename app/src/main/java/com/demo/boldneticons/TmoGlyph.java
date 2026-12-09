@@ -16,9 +16,12 @@ final class TmoGlyph {
     static Drawable.ConstantState colorState(Resources r,Bitmap image){
         int w=image.getWidth(),h=image.getHeight();int[] base=new int[w*h],accent=new int[w*h];
         image.getPixels(base,0,w,0,0,w,h);
+        // Identify the accent from the most opaque colored pixel, then preserve its exact palette color across resampling and tint.
+        int accentRgb=TmoPack.MAGENTA,bestAlpha=-1;
+        for(int p:base){int a=p>>>24;if(a>bestAlpha&&a>0&&Color.red(p)>Color.green(p)+24){bestAlpha=a;accentRgb=Color.blue(p)<64?TmoPack.FREE_RED:TmoPack.MAGENTA;}}
         for(int i=0;i<base.length;i++){
             int p=base[i],a=p>>>24;if(a==0){base[i]=0;continue;}
-            if(Color.red(p)>Color.green(p)+24){accent[i]=(a<<24)|TmoPack.MAGENTA;base[i]=0;}
+            if(Color.red(p)>Color.green(p)+24){accent[i]=(a<<24)|accentRgb;base[i]=0;}
             else base[i]=(a<<24)|0xFFFFFF;
         }
         Bitmap b=Bitmap.createBitmap(base,w,h,Bitmap.Config.ARGB_8888),c=Bitmap.createBitmap(accent,w,h,Bitmap.Config.ARGB_8888);
