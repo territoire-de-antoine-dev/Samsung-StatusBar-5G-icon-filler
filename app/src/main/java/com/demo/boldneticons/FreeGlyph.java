@@ -54,7 +54,37 @@ final class FreeGlyph extends Drawable {
     private final Line main;
     private final Shape speedPlus;
     private final boolean speedLeft;
-    private static final float LEFT_SPEED_WIDTH=8.5f;
+    // Measured from the supplied 491x159 logo, thresholded red connected components.
+    // Coordinates are normalized to the first bar's leftmost extent (x=14)
+    // and the 5's cap top (y=15). Third stroke is longest; fourth returns right.
+    private static final float LEFT_UNIT=CAP/132f;
+    private static final int[][] LEFT_STROKES={
+        {72,-3,51,19},
+        {42,34,68,19},
+        {0,73,84,19},
+        {30,108,68,19}
+    };
+    private final float leftTextOffset;
+    private static float fittedLeftOffset(Shape five){
+        // Keep the entire measured pattern rigid. Tuck it against the actual
+        // upright Free digit, without intersecting the glyph at any stroke.
+        final int precision=128;
+        Path scaled=new Path(five.path);
+        Matrix matrix=new Matrix();matrix.setScale(precision,precision);scaled.transform(matrix);
+        Region ink=new Region();ink.setPath(scaled,new Region(-2,-2,(int)Math.ceil(five.width*precision)+2,(int)Math.ceil(CAP*precision)+2));
+        float offset=0f;
+        for(int[] s:LEFT_STROKES){
+            Region strip=new Region(ink);
+            int y0=(int)Math.floor(s[1]*LEFT_UNIT*precision),y1=(int)Math.ceil((s[1]+s[3])*LEFT_UNIT*precision);
+            strip.op(new Rect(-2,y0,(int)Math.ceil(five.width*precision)+2,y1),Region.Op.INTERSECT);
+            if(!strip.isEmpty()){
+                float right=(s[0]+s[2])*LEFT_UNIT;
+                offset=Math.max(offset,right+.48f-strip.getBounds().left/(float)precision);
+            }
+        }
+        // Keep the original text position only as far right as necessary.
+        return Math.max(offset,0f);
+    }
     private final Paint paint=new Paint(Paint.ANTI_ALIAS_FLAG);
     private int alpha=255;
     private ColorFilter filter;
@@ -72,7 +102,8 @@ final class FreeGlyph extends Drawable {
         if(speedLeft)label="5G";
         main=new Line(label,CAP,GAP);
         speedPlus=(speed||speedLeft)?new Shape('+',PLUS_HEIGHT):null;
-        width=(main.width+(speed?2*SPEED_GAP+speedPlus.width+SPEED_WIDTH:speedLeft?2*SPEED_GAP+speedPlus.width+LEFT_SPEED_WIDTH:0)+2*PAD)*contentScale;
+        leftTextOffset=speedLeft?fittedLeftOffset(main.shapes.get(0)):0f;
+        width=(main.width+(speed?2*SPEED_GAP+speedPlus.width+SPEED_WIDTH:speedLeft?leftTextOffset+SPEED_GAP+speedPlus.width:0)+2*PAD)*contentScale;
     }
     @Override public int getIntrinsicWidth(){return Math.max(1,Math.round(width*density));}
     @Override public int getIntrinsicHeight(){return Math.max(1,Math.round(HEIGHT*density));}
@@ -92,11 +123,9 @@ final class FreeGlyph extends Drawable {
             // Same Free 5G and plus outlines, cap height and optical baseline as before.
             float top=(HEIGHT-CAP)/2;
             float x=PAD;
-            drawSpeedStroke(canvas,x+5.0f,top+.15f,3.5f);
-            drawSpeedStroke(canvas,x+2.9f,top+2.8f,4.7f);
-            drawSpeedStroke(canvas,x,top+5.65f,5.75f);
-            drawSpeedStroke(canvas,x+2.1f,top+8.3f,4.7f);
-            float textX=PAD+LEFT_SPEED_WIDTH+SPEED_GAP;
+            for(int[] stroke:LEFT_STROKES)
+                drawSpeedStroke(canvas,x+stroke[0]*LEFT_UNIT,top+stroke[1]*LEFT_UNIT,stroke[2]*LEFT_UNIT,stroke[3]*LEFT_UNIT);
+            float textX=PAD+leftTextOffset;
             main.draw(canvas,paint,textX,top,CAP,GAP);
             int part=canvas.save();
             canvas.translate(textX+main.width+SPEED_GAP,top+(CAP-PLUS_HEIGHT)/2);
@@ -123,7 +152,7 @@ final class FreeGlyph extends Drawable {
         }
         canvas.restoreToCount(save);
     }
-    private void drawSpeedStroke(Canvas c,float x,float y,float length){
-        c.drawRoundRect(x,y,x+length,y+1.35f,.675f,.675f,paint);
+    private void drawSpeedStroke(Canvas c,float x,float y,float length,float thickness){
+        c.drawRoundRect(x,y,x+length,y+thickness,thickness/2f,thickness/2f,paint);
     }
 }
