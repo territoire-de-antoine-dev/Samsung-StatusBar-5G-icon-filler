@@ -14,6 +14,21 @@ public final class RadioLabelPolicyTest {
         check(choose(true,false,0,0,2,2,NR_UP,13,true)==NORMAL);
         check(choose(false,true,1,0,2,2,NR_UP,13,true)==NORMAL);
         check(choose(true,false,1,1,2,2,NR_UP,13,false)==NORMAL);
+        check(wideHigh(0,0,0,3,70000));
+        check(!wideHigh(0,0,0,3,0));
+        check(!wideHigh(0,156510,0,3,70000));
+        check(!wideHigh(28,0,0,3,70000));
+        check(!wideHigh(0,0,0,3,10000));
+        check(lowNarrow(0,0,0,1,10000));
+        check(!lowNarrow(0,643392,0,1,10000));
+        check(!lowNarrow(0,0,0,3,10000));
+        check(freeWide(true,true,1,1,NR_UP,3));
+        check(!freeWide(true,false,1,1,NR_UP,3));
+        check(!freeWide(true,true,1,1,NR_UP,1));
+        check(!freeWide(false,true,1,1,NR_UP,3));
+        check(freeLow(true,true,1,1,NR_UP,1));
+        check(!freeLow(true,true,2,1,NR_UP,1));
+        check(choose(true,false,0,0,2,2,NR_DOWN,13,false)==NORMAL);
         System.out.println("Automatic label policy tests passed");
     }
 }
