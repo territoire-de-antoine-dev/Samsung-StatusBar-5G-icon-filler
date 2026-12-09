@@ -11,10 +11,12 @@ public final class FreePackTest {
     Set<String> names=new HashSet<>();
     for(Map.Entry<String,String> e:expected.entrySet()){
       List<String> options=FreePack.choices(e.getKey());
-      if(options.size()!=1||!FreePack.owns(options.get(0))||!FreePack.key(options.get(0)).equals(e.getValue()))throw new AssertionError(e);
-      names.add(options.get(0));
+      if(options.size()!=("5g_adv".equals(e.getKey())?2:1)||!FreePack.owns(options.get(0))||!FreePack.key(options.get(0)).equals(e.getValue()))throw new AssertionError(e);
+      names.addAll(options);
     }
-    if(names.size()!=12)throw new AssertionError("Expected 12 glyphs, got "+names.size());
+    if(names.size()!=13)throw new AssertionError("Expected 13 glyphs, got "+names.size());
+    String left="sexy_free_5g_speed_left";
+    if(!FreePack.choices("5g_adv").get(1).equals(left)||!FreePack.owns(left)||!"5g_speed_left".equals(FreePack.key(left))||!FreePack.migrate(left).equals(left))throw new AssertionError("left speed variant");
     if(!"4G".equals(FreePack.text("4g"))||!"4Ge".equals(FreePack.text("4ge"))||!"4Ge+".equals(FreePack.text("4ge_plus")))throw new AssertionError("Incorrect LTE labels");
     if(!"sexy_free_4ge".equals(FreePack.migrate("sexy_free_4ge")))throw new AssertionError("Saved 4Ge should be preserved");
     for(String k:Arrays.asList("roaming","5g_available","signal","emergency","satellite","wifi","unknown"))
