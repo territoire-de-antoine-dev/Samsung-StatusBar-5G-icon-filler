@@ -66,38 +66,15 @@ final class FreeGlyph extends Drawable {
     };
     private final float leftTextOffset;
     private final float[] leftStrokeX;
-    private static final float LEFT_CONTOUR_GAP=.22f;
-    private static float fittedLeftOffset(Shape five,float[] positions){
-        // Fit each capsule separately to the actual digit. A rigid block was
-        // held away from the 5 by its top stroke, leaving an excessive gap
-        // beside the other strokes (especially the third).
-        final int precision=128;
-        Path scaled=new Path(five.path);
-        Matrix matrix=new Matrix();matrix.setScale(precision,precision);scaled.transform(matrix);
-        int rightBound=(int)Math.ceil(five.width*precision)+2;
-        Region ink=new Region();ink.setPath(scaled,new Region(-2,-2,rightBound,(int)Math.ceil(CAP*precision)+2));
+    // Right edges are outside the entire bounding box of the 5, not fitted
+    // into the open waist/counter. The clear gap survives status-bar downsampling.
+    private static final float[] LEFT_RIGHT_GAPS={.60f,.90f,1.10f,.80f};
+    private static float fittedLeftOffset(float[] positions){
         float left=0f;
         for(int i=0;i<LEFT_STROKES.length;i++){
-            int[] s=LEFT_STROKES[i];
-            float top=s[1]*LEFT_UNIT, height=s[3]*LEFT_UNIT, radius=height/2f;
-            float limit=Float.POSITIVE_INFINITY;
-            int y0=(int)Math.floor(top*precision),y1=(int)Math.ceil((top+height)*precision);
-            // Account for the rounded right end instead of treating every
-            // capsule as a rectangular bounding box.
-            for(int y=y0;y<y1;y++){
-                Region strip=new Region(ink);
-                strip.op(new Rect(-2,y,rightBound,y+1),Region.Op.INTERSECT);
-                if(strip.isEmpty())continue;
-                float dy=Math.max(0f,Math.abs((y+.5f)/precision-top-radius)-.5f/precision);
-                float inset=radius-(float)Math.sqrt(Math.max(0f,radius*radius-dy*dy));
-                limit=Math.min(limit,strip.getBounds().left/(float)precision+inset-LEFT_CONTOUR_GAP);
-            }
-            if(Float.isInfinite(limit))limit=-LEFT_CONTOUR_GAP;
-            positions[i]=limit-s[2]*LEFT_UNIT;
+            positions[i]=-LEFT_RIGHT_GAPS[i]-LEFT_STROKES[i][2]*LEFT_UNIT;
             left=Math.min(left,positions[i]);
         }
-        // Normalize to the new true left edge, preserving the original lengths,
-        // thicknesses and vertical spacing. No clipping or scaling of the 5.
         for(int i=0;i<positions.length;i++)positions[i]-=left;
         return -left;
     }
@@ -119,7 +96,7 @@ final class FreeGlyph extends Drawable {
         main=new Line(label,CAP,GAP);
         speedPlus=(speed||speedLeft)?new Shape('+',PLUS_HEIGHT):null;
         leftStrokeX=speedLeft?new float[LEFT_STROKES.length]:null;
-        leftTextOffset=speedLeft?fittedLeftOffset(main.shapes.get(0),leftStrokeX):0f;
+        leftTextOffset=speedLeft?fittedLeftOffset(leftStrokeX):0f;
         width=(main.width+(speed?2*SPEED_GAP+speedPlus.width+SPEED_WIDTH:speedLeft?leftTextOffset+SPEED_GAP+speedPlus.width:0)+2*PAD)*contentScale;
     }
     @Override public int getIntrinsicWidth(){return Math.max(1,Math.round(width*density));}
