@@ -11,12 +11,18 @@ assert 'CAP=10f, HEIGHT=16f, GAP=.55f, PAD=.4f' in src
 assert 'Paint.Style.STROKE' not in src
 assert 'if(speedLeft)label="5G"' in src
 assert 'for(int i=0;i<LEFT_STROKES.length;i++)' in src
-assert 'LEFT_CONTOUR_GAP=.22f' in src
+assert 'LEFT_RIGHT_GAPS={.60f,.90f,1.10f,.80f}' in src
 assert 'x+leftStrokeX[i]' in src
-assert 'positions[i]=limit-s[2]*LEFT_UNIT' in src
+assert 'positions[i]=-LEFT_RIGHT_GAPS[i]-LEFT_STROKES[i][2]*LEFT_UNIT' in src
 assert '{72,-3,51,19}' in src and '{42,34,68,19}' in src
 assert '{0,73,84,19}' in src and '{30,108,68,19}' in src
 assert 'LEFT_UNIT=CAP/132f' in src
-assert 'strip.op(' in src and 'fittedLeftOffset(main.shapes.get(0),leftStrokeX)' in src
+assert 'fittedLeftOffset(leftStrokeX)' in src and 'Region strip' not in src
+# Verify every stroke ends left of the digit, and the third is longest and starts farthest left.
+lengths=[51,68,84,68]
+gaps=[.60,.90,1.10,.80]
+starts=[-gap-length*10/132 for gap,length in zip(gaps,lengths)]
+assert min(gaps)>=.60 and starts.index(min(starts))==2 and starts[3]>starts[2]
+assert all(x+length*10/132<=-.59 for x,length in zip(starts,lengths))
 assert 'speedLeft?leftTextOffset+SPEED_GAP+speedPlus.width' in src
 print("Restored typography and speed glyph source guards passed")
