@@ -285,7 +285,8 @@ final class N78Monitor {
                     log("PCC : ancienne preuve révoquée ("+(changed?"changement de cellule":lost?"NR omise":other?"autre bande":narrow?"NR étroite":"HIGH disparu")+")");
                 }
                 lastNrPci=pci;lastNrPresent=nr;
-                physical=match?N78Policy.MATCH:!nr?N78Policy.ABSENT:other?N78Policy.OTHER:unknown?N78Policy.UNKNOWN:ambiguous?N78Policy.AMBIGUOUS:N78Policy.OTHER;
+                // A narrow serving carrier with no explicit n78 proof is a veto for the Free inference.
+                physical=match?N78Policy.MATCH:!nr?N78Policy.ABSENT:(other||narrow)?N78Policy.OTHER:unknown?N78Policy.UNKNOWN:ambiguous?N78Policy.AMBIGUOUS:N78Policy.OTHER;
                 physicalHigh=nextHigh;
                 String summary=nr?details.toString():"aucune NR servante rapportée";
                 if(!summary.equals(lastPccDetails)){lastPccDetails=summary;log("PCC brut (sans identifiant) : "+summary);}
@@ -345,7 +346,8 @@ final class N78Monitor {
         // A single expiration runnable, no periodic calls. Display events never renew evidence.
         main.removeCallbacks(expiry);
         long deadline=Long.MAX_VALUE;
-        // No PCC expiration task: only actual timestamped fallback samples expire.
+        // Explicit PCC has no timer; coarse inferred HIGH has a finite lease.
+        if(decision==N78Policy.PCC_RANGE_INFERRED)deadline=Math.min(deadline,activeUntil);
         if(cellAt>=0)deadline=Math.min(deadline,cellAt+N78Policy.CELL_MAX_AGE_MS);
         if(regAt>=0)deadline=Math.min(deadline,regAt+N78Policy.RANGE_MAX_AGE_MS);
         if(deadline!=Long.MAX_VALUE&&!stopped)main.postDelayed(expiry,Math.max(1,deadline-now));
