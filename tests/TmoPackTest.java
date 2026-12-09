@@ -43,6 +43,25 @@ public final class TmoPackTest {
         if(count==0)throw new AssertionError("empty e");
         names.add(extra);
         if(names.size()!=14)throw new AssertionError("14 glyphs");
-        System.out.println("14 T-Mobile pairs, original 5G mask, 5Ge suffix, defaults and UC tint tests passed");
+        // The red pack has the same 14 glyphs, identical geometry and alpha.
+        Set<String> redNames=new HashSet<>();
+        for(String group:groups){
+            String redName=TmoPack.choices(TmoPack.RED,group).get(0);
+            String magentaName=TmoPack.choices(TmoPack.COLOR,group).get(0);
+            redNames.add(redName);
+            TmoPack.Image red=TmoPack.render(redName),mag=TmoPack.render(magentaName);
+            if(red.width!=mag.width||red.height!=mag.height)throw new AssertionError("red geometry "+group);
+            int changed=0;
+            for(int i=0;i<red.pixels.length;i++){
+                int old=mag.pixels[i],expected=old;
+                if((old>>>24)!=0&&(old&0xffffff)==TmoPack.MAGENTA){expected=(old&0xff000000)|0xE1000F;changed++;}
+                if(red.pixels[i]!=expected)throw new AssertionError("red changed other pixels "+group);
+            }
+            if((changed>0)!=group.equals("5g_adv")||TmoPack.colored(redName)!=group.equals("5g_adv"))throw new AssertionError("accent "+group);
+        }
+        String redExtra=TmoPack.choices(TmoPack.RED,"5g").get(1);redNames.add(redExtra);
+        if(redNames.size()!=14||!Arrays.equals(TmoPack.render(redExtra).pixels,em.pixels))throw new AssertionError("red 5Ge");
+        if(!TmoPack.carrier(TmoPack.RED)||!TmoPack.choices(TmoPack.RED,"roaming").isEmpty())throw new AssertionError("red pack mapping");
+        System.out.println("All 14 monochrome, magenta and Free red glyphs verified; only UC accent differs");
     }
 }
