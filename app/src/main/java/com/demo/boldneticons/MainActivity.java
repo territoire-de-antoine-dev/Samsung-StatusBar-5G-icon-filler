@@ -138,7 +138,7 @@ public final class MainActivity extends Activity {
             body.addView(text(c.equals("original")?"Restaurer le style système":IconSelection.CUSTOM.equals(c)?"Choisir chaque icône indépendamment":countStyles(c)+" familles réseau disponibles"+(RegionalProfiles.canada(c)?" · style partagé Canada":RegionalProfiles.japan(c)?" · One Shaped":""),13));
             row.addView(body,new LinearLayout.LayoutParams(0,-2,1));
             if(!a.isEmpty()&&system!=null){ImageView image=new ImageView(this);image.setBackground(bg(0xff263342,9));image.setPadding(dp(8),dp(6),dp(8),dp(6));row.addView(image,new LinearLayout.LayoutParams(dp(64),dp(42)));preview(image,a.get(0));}
-            if((RegionalProfiles.documented(c)||FreePack.CARRIER.equals(c)||TmoPack.carrier(c))&&system!=null){ArrayList<String> plus=choices(c,true);if(!plus.isEmpty()){ImageView image=new ImageView(this);image.setBackground(bg(0xff263342,9));image.setPadding(dp(6),dp(6),dp(6),dp(6));row.addView(image,new LinearLayout.LayoutParams(dp(54),dp(42)));preview(image,plus.get(0));}}
+            if((RegionalProfiles.documented(c)||FreePack.CARRIER.equals(c)||TmoPack.carrier(c)||VzwEnhancedPack.carrier(c))&&system!=null){ArrayList<String> plus=choices(c,true);if(!plus.isEmpty()){ImageView image=new ImageView(this);image.setBackground(bg(0xff263342,9));image.setPadding(dp(6),dp(6),dp(6),dp(6));row.addView(image,new LinearLayout.LayoutParams(dp(54),dp(42)));preview(image,plus.get(0));}}
             rows.put(c,row);radios.put(c,radio);
             row.setOnClickListener(v->{if(loading||c.equals(carrier))return;carrier=c;highlight();showDetails();});add(options,row,8);
         }
@@ -154,6 +154,7 @@ public final class MainActivity extends Activity {
         if("original".equals(carrier)){add(details,text("Icônes système d’origine. Le masquage des flèches reste indépendant.",15),4);apply.setEnabled(ready);return;}
         if(RegionalProfiles.documented(carrier))add(details,text(RegionalProfiles.description(carrier),14),6);
         if(TmoPack.carrier(carrier))add(details,text("Pack harmonisé : 14 glyphes (dont 5Ge), 5G natif conservé, autres caractères adaptés au style. Choisissez le profil UC magenta, rouge Free ou monochrome. Itinérance Samsung conservée.",14),6);
+        if(VzwEnhancedPack.carrier(carrier))add(details,text("5G et 5G UW Verizon natifs ; 4G et 4G LTE AT&T natifs ; 3G T-Mobile natif. Autres glyphes : tracés vectoriels harmonisés. R disponible comme choix cosmétique ; itinérance système conservée.",14),6);
         if(FreePack.CARRIER.equals(carrier))add(details,text("Édition fan non officielle : 5G+ compact avec traits de vitesse séparés, 4G, 4Ge et 4Ge+, typographie d’origine du pack restaurée (v4.1). Aucun partenariat Free ni changement du réseau réel.",14),6);
         add(details,text("Itinérance et indicateurs associés : toujours Samsung d’origine pour éviter les superpositions.",14),6);
         add(details,text("Personnaliser chaque réseau",20),8);
@@ -250,6 +251,7 @@ public final class MainActivity extends Activity {
                 if(bitmap==null){
                     Drawable d=FreeGlyph.create(r,name);
                     if(d==null)d=TmoGlyph.create(r,name);
+                    if(d==null)d=VzwEnhancedGlyph.create(r,name);
                     if(d==null){int id=IconCatalog.id(r,name);if(id==0)return;d=r.getDrawable(id,null).mutate();d.setTint(Color.WHITE);}
                     int w=d.getIntrinsicWidth(),h=d.getIntrinsicHeight();
                     if(w<=0||h<=0||w>512||h>512)return;
