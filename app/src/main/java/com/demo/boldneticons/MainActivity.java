@@ -153,7 +153,7 @@ public final class MainActivity extends Activity {
         if(RegionalProfiles.singapore(carrier))forceAdvanced.setChecked(false);
         if("original".equals(carrier)){add(details,text("Icônes système d’origine. Le masquage des flèches reste indépendant.",15),4);apply.setEnabled(ready);return;}
         if(RegionalProfiles.documented(carrier))add(details,text(RegionalProfiles.description(carrier),14),6);
-        if(TmoPack.carrier(carrier))add(details,text("Pack harmonisé : 14 glyphes (dont 5Ge), 5G natif conservé, autres caractères adaptés au style. Choisissez le profil UC magenta ou monochrome. Itinérance Samsung conservée.",14),6);
+        if(TmoPack.carrier(carrier))add(details,text("Pack harmonisé : 14 glyphes (dont 5Ge), 5G natif conservé, autres caractères adaptés au style. Choisissez le profil UC magenta, rouge Free ou monochrome. Itinérance Samsung conservée.",14),6);
         if(FreePack.CARRIER.equals(carrier))add(details,text("Édition fan non officielle : 5G+ compact avec traits de vitesse séparés, 4G, 4Ge et 4Ge+, typographie d’origine du pack restaurée (v4.1). Aucun partenariat Free ni changement du réseau réel.",14),6);
         add(details,text("Itinérance et indicateurs associés : toujours Samsung d’origine pour éviter les superpositions.",14),6);
         add(details,text("Personnaliser chaque réseau",20),8);
