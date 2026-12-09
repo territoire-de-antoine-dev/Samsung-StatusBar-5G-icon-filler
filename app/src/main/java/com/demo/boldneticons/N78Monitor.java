@@ -225,9 +225,16 @@ final class N78Monitor {
         // If two explicit reports disagree, refuse the connected inference.
         nrState=nriNr>=0?nriNr:ssNr;
         if(nriNr>=0&&ssNr>=0&&nriNr!=ssNr)nrState=0;
+        int previousLink=nrLink;
         nrLink=N78Policy.link(psKnown,psRegistered,psRat,nrState);
         serviceAt=now;
-        if(nrLink==N78Policy.NR_DOWN){recordLoss();}
+        if(nrLink==N78Policy.NR_DOWN){
+            // Repeated LTE-only service notifications must not erase a valid LTE CA snapshot.
+            if(previousLink!=N78Policy.NR_DOWN||physicalNr){
+                boolean lteOnly=labelAt>lossAt&&nrCountForLabel==0&&N78Policy.lte(psRat);
+                recordLoss();if(lteOnly)labelAt=now;
+            }
+        }
         else if(nrRange==1||nrRange==2||nrRange==4||regBand==N78Policy.OTHER){
             invalidateOlder(now);
             // Keep the new negative service observation for the veto/logs.
@@ -348,7 +355,7 @@ final class N78Monitor {
             physical,physicalAt,physicalNr,cell,cellAt,regBand,regAt,nrLink,nrRange,highAllowed,serviceAt,lossAt,physicalHigh);
         boolean exact=decision!=N78Policy.NORMAL&&!N78Policy.inferred(decision);
         boolean labelCurrent=labelAt>=0&&labelAt<=now&&labelAt>lossAt;
-        boolean wide=physicalNr&&physicalHigh&&RadioLabelPolicy.freeWide(homeFree,labelCurrent,nrCountForLabel,wideForLabel,nrLink,nrRange);
+        boolean wide=physicalNr&&RadioLabelPolicy.freeWide(homeFree,labelCurrent,nrCountForLabel,wideForLabel,nrLink,nrRange);
         boolean low=RadioLabelPolicy.freeLow(homeFree,labelCurrent,nrCountForLabel,lowForLabel,nrLink,nrRange);
         boolean next=exact||wide;
         int chosen=RadioLabelPolicy.choose(!stopped&&eligible&&connected,next,
