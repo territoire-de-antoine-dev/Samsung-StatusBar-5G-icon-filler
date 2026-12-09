@@ -17,6 +17,9 @@ final class N78Monitor {
     private final Context context;
     private final boolean allowFreeRange;
     private boolean highAllowed,physicalNr,physicalHigh;
+    private long samsungAt=-1;
+    private int samsungBand=N78Policy.UNKNOWN;
+    private android.content.BroadcastReceiver samsungReceiver;
     private long serviceAt=-1,lossAt=-1,regAt=-1;
     private int nrState=-1,nrRange=-1,nrLink=N78Policy.NR_UNKNOWN,regBand=N78Policy.UNKNOWN;
     private int psRat=-1,displayRat=-1,displayOverride=-1;
@@ -58,7 +61,19 @@ final class N78Monitor {
         activeData=new ActiveData();
         base.registerTelephonyCallback(context.getMainExecutor(),activeData);
         bind();
+        if(!stopped)try{samsungReceiver=SamsungRadioBridge.listen(context,main,this::acceptSamsung);}catch(Throwable t){log("Samsung bridge unavailable: "+t.getClass().getSimpleName());}
     }));}
+    private void acceptSamsung(int band,int channel,long at){
+        guard("Samsung screen",()->{
+            long now=SystemClock.elapsedRealtime();
+            if(!eligible||!connected||at<=lossAt||at<=samsungAt||!N78Policy.fresh(now,at,SamsungRadioBridge.MAX_AGE_MS))return;
+            int evidence=band>0&&N78Policy.validChannel(channel)?N78Policy.band(new int[]{band},channel,0):N78Policy.UNKNOWN;
+            if(evidence!=N78Policy.MATCH&&evidence!=N78Policy.OTHER&&samsungAt<0)return;
+            invalidateOlder(at);
+            samsungAt=at;samsungBand=evidence;
+            evaluate("Samsung foreground ServiceMode");
+        });
+    }
     private final class ActiveData extends TelephonyCallback implements TelephonyCallback.ActiveDataSubscriptionIdListener{
         @Override public void onActiveDataSubscriptionIdChanged(int ignored){guard("active data",()->bind());}
     }
@@ -96,6 +111,7 @@ final class N78Monitor {
         nrState=nrRange=psRat=-1;nrLink=N78Policy.NR_UNKNOWN;regBand=N78Policy.UNKNOWN;
     }
     private void clearEvidence(){
+        samsungAt=-1;samsungBand=N78Policy.UNKNOWN;
         physical=cell=N78Policy.UNKNOWN;physicalNr=false;physicalHigh=false;physicalAt=cellAt=-1;
         lastNrPci=-1;lastNrPresent=false;
         clearService();main.removeCallbacks(expiry);
@@ -113,6 +129,7 @@ final class N78Monitor {
     }
     private void recordLoss(){
         lossAt=SystemClock.elapsedRealtime();
+        samsungAt=-1;samsungBand=N78Policy.UNKNOWN;
         physical=cell=N78Policy.UNKNOWN;physicalNr=false;physicalHigh=false;physicalAt=cellAt=regAt=-1;
         regBand=N78Policy.UNKNOWN;highAllowed=false;
     }
@@ -332,10 +349,12 @@ final class N78Monitor {
         if(!N78Policy.fresh(now,cellAt,N78Policy.CELL_MAX_AGE_MS)){cell=N78Policy.UNKNOWN;cellAt=-1;}
         // Expire only the registered NR identity, not stable registration context.
         if(!N78Policy.fresh(now,regAt,N78Policy.RANGE_MAX_AGE_MS)){regBand=N78Policy.UNKNOWN;regAt=-1;}
-        int decision=stopped?N78Policy.NORMAL:N78Policy.decision(eligible,connected,now,
+        if(!N78Policy.fresh(now,samsungAt,SamsungRadioBridge.MAX_AGE_MS)){samsungAt=-1;samsungBand=N78Policy.UNKNOWN;}
+        boolean direct=!stopped&&eligible&&connected&&samsungAt>lossAt&&samsungAt>=0;
+        int decision=direct?(samsungBand==N78Policy.MATCH?N78Policy.SAMSUNG_SCREEN_CONFIRMED:N78Policy.NORMAL):stopped?N78Policy.NORMAL:N78Policy.decision(eligible,connected,now,
             physical,physicalAt,physicalNr,cell,cellAt,regBand,regAt,nrLink,nrRange,highAllowed,serviceAt,lossAt,physicalHigh);
         boolean next=decision!=N78Policy.NORMAL;
-        activeUntil=N78Policy.deadline(decision,physicalAt,cellAt,regAt,serviceAt);
+        activeUntil=decision==N78Policy.SAMSUNG_SCREEN_CONFIRMED?samsungAt+SamsungRadioBridge.MAX_AGE_MS:N78Policy.deadline(decision,physicalAt,cellAt,regAt,serviceAt);
         setActive(next);
         String proof=next?(N78Policy.inferred(decision)?"déduite":"confirmée"):"non confirmée";
         String msg="n78="+next+" ; source="+N78Policy.source(decision)+" ; preuve="+proof+
@@ -348,6 +367,7 @@ final class N78Monitor {
         long deadline=Long.MAX_VALUE;
         // Explicit PCC has no timer; coarse inferred HIGH has a finite lease.
         if(decision==N78Policy.PCC_RANGE_INFERRED)deadline=Math.min(deadline,activeUntil);
+        if(direct)deadline=Math.min(deadline,samsungAt+SamsungRadioBridge.MAX_AGE_MS);
         if(cellAt>=0)deadline=Math.min(deadline,cellAt+N78Policy.CELL_MAX_AGE_MS);
         if(regAt>=0)deadline=Math.min(deadline,regAt+N78Policy.RANGE_MAX_AGE_MS);
         if(deadline!=Long.MAX_VALUE&&!stopped)main.postDelayed(expiry,Math.max(1,deadline-now));
@@ -372,6 +392,8 @@ final class N78Monitor {
     }
     private void stop(String why){
         if(stopped)return;stopped=true;
+        if(samsungReceiver!=null)try{context.unregisterReceiver(samsungReceiver);}catch(Throwable ignored){}
+        samsungReceiver=null;
         clearRadio();
         unregister(base,activeData);activeData=null;
         if(subscriptions!=null&&subscriptionListener!=null)try{subscriptions.removeOnSubscriptionsChangedListener(subscriptionListener);}catch(Throwable ignored){}
