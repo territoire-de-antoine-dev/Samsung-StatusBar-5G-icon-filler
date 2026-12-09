@@ -27,7 +27,9 @@ final class N78Monitor {
     private final Handler main=new Handler(Looper.getMainLooper());
     private final WeakHashMap<Drawable,Boolean> views=new WeakHashMap<>();
     private final Runnable expiry=()->guard("expiration",()->evaluate("expiration"));
-    private volatile boolean active;
+    private volatile int mode;
+    private int nrCountForLabel, n28CountForLabel, lteBandsForLabel, lteChannelsForLabel;
+    private long labelAt=-1;
     private volatile long activeUntil=-1;
     private int lastNrPci=-1;
     private boolean lastNrPresent;
@@ -45,7 +47,7 @@ final class N78Monitor {
     private Display display;
     private boolean stateRegistered,physicalRegistered,cellRegistered,displayRegistered;
     N78Monitor(Context c,boolean allowFreeRange){context=c;this.allowFreeRange=allowFreeRange;}
-    boolean isN78Active(){return N78Policy.displayActive(active,SystemClock.elapsedRealtime(),activeUntil);}
+    int currentMode(){return N78Policy.displayActive(mode!=RadioLabelPolicy.NORMAL,SystemClock.elapsedRealtime(),activeUntil)?mode:RadioLabelPolicy.NORMAL;}
     void track(Drawable d){synchronized(views){views.put(d,Boolean.TRUE);}}
     void start(){main.post(()->guard("start",()->{
         base=context.getSystemService(TelephonyManager.class);
@@ -98,6 +100,7 @@ final class N78Monitor {
     private void clearEvidence(){
         physical=cell=N78Policy.UNKNOWN;physicalNr=false;physicalHigh=false;physicalAt=cellAt=-1;
         lastNrPci=-1;lastNrPresent=false;
+        nrCountForLabel=n28CountForLabel=lteBandsForLabel=lteChannelsForLabel=0;labelAt=-1;
         clearService();main.removeCallbacks(expiry);
     }
     /** Invalidate older positives permanently. Their expiry must not revive UC. */
@@ -126,7 +129,7 @@ final class N78Monitor {
         if(physicalRegistered)unregister(pinned,p);
         if(cellRegistered)unregister(pinned,c);
         stateRegistered=physicalRegistered=cellRegistered=displayRegistered=false;pinned=null;
-        setActive(false);
+        setMode(RadioLabelPolicy.NORMAL);
     }
     private final class State extends TelephonyCallback implements TelephonyCallback.DataConnectionStateListener,TelephonyCallback.ServiceStateListener{
         @Override public void onDataConnectionStateChanged(int connection,int networkType){
@@ -254,15 +257,21 @@ final class N78Monitor {
                 StringBuilder details=new StringBuilder();
                 long now=SystemClock.elapsedRealtime();
                 if(list==null||list.isEmpty()){
+                    nrCountForLabel=n28CountForLabel=lteBandsForLabel=lteChannelsForLabel=0;labelAt=now;
                     if(lastNrPresent)invalidateOlder(now);
                     lastNrPresent=false;lastNrPci=-1;
                     physical=N78Policy.ABSENT;physicalNr=false;physicalHigh=false;physicalAt=now;
                     evaluate("PCC vide : ancienne preuve révoquée");return;
                 }
+                java.util.HashSet<Integer> lteBands=new java.util.HashSet<>(),lteChannels=new java.util.HashSet<>();
+                int n28=0;
                 for(PhysicalChannelConfig p:list){
-                    if(p==null||p.getNetworkType()!=TelephonyManager.NETWORK_TYPE_NR||!N78Policy.serving(p.getConnectionStatus()))continue;
+                    if(p==null||!N78Policy.serving(p.getConnectionStatus()))continue;
+                    if(p.getNetworkType()==TelephonyManager.NETWORK_TYPE_LTE){int b=p.getBand(),c=p.getDownlinkChannelNumber();if(b>0&&b<=256)lteBands.add(b);if(c>=0&&c<=262143)lteChannels.add(c);continue;}
+                    if(p.getNetworkType()!=TelephonyManager.NETWORK_TYPE_NR)continue;
                     nr=true;nrCount++;
                     int band=p.getBand(),channel=p.getDownlinkChannelNumber(),frequency=p.getDownlinkFrequencyKhz();
+                    if(RadioLabelPolicy.isN28(band,channel,frequency))n28++;
                     int range=readGetter(pccRangeGetter,p);
                     int bw=p.getCellBandwidthDownlinkKhz();
                     narrow|=N78Policy.narrowFreeCarrier(bw);
@@ -291,6 +300,7 @@ final class N78Monitor {
                 String summary=nr?details.toString():"aucune NR servante rapportée";
                 if(!summary.equals(lastPccDetails)){lastPccDetails=summary;log("PCC brut (sans identifiant) : "+summary);}
                 physicalNr=nr;physicalAt=now;
+                nrCountForLabel=nrCount;n28CountForLabel=n28;lteBandsForLabel=lteBands.size();lteChannelsForLabel=lteChannels.size();labelAt=now;
                 // Latest serving PCC can use unchanged connected/home-network context.
                 // No prior band observation is carried into a new PCC.
                 evaluate("PCC");
@@ -334,11 +344,16 @@ final class N78Monitor {
         if(!N78Policy.fresh(now,regAt,N78Policy.RANGE_MAX_AGE_MS)){regBand=N78Policy.UNKNOWN;regAt=-1;}
         int decision=stopped?N78Policy.NORMAL:N78Policy.decision(eligible,connected,now,
             physical,physicalAt,physicalNr,cell,cellAt,regBand,regAt,nrLink,nrRange,highAllowed,serviceAt,lossAt,physicalHigh);
-        boolean next=decision!=N78Policy.NORMAL;
-        activeUntil=N78Policy.deadline(decision,physicalAt,cellAt,regAt,serviceAt);
-        setActive(next);
+        boolean next=decision!=N78Policy.NORMAL&&!N78Policy.inferred(decision);
+        boolean labelCurrent=labelAt>=0&&labelAt<=now;
+        int chosen=RadioLabelPolicy.choose(!stopped&&eligible&&connected,next,
+            labelCurrent?nrCountForLabel:0,labelCurrent?n28CountForLabel:0,
+            labelCurrent?lteBandsForLabel:0,labelCurrent?lteChannelsForLabel:0,
+            nrLink,psRat,labelCurrent&&labelAt>lossAt);
+        activeUntil=chosen==RadioLabelPolicy.ADVANCED?N78Policy.deadline(decision,physicalAt,cellAt,regAt,serviceAt):chosen==RadioLabelPolicy.EVOLUTION?N78Policy.UNTIL_NEXT_EVENT:-1;
+        setMode(chosen);
         String proof=next?(N78Policy.inferred(decision)?"déduite":"confirmée"):"non confirmée";
-        String msg="n78="+next+" ; source="+N78Policy.source(decision)+" ; preuve="+proof+
+        String msg="label="+chosen+" ; n78="+next+" ; source="+N78Policy.source(decision)+" ; preuve="+proof+
             " ; data="+connected+" ; SIM unique="+eligible+" ; PCC="+N78Policy.label(physical)+
             " ; CellInfo="+N78Policy.label(cell)+" ; NR_STATE="+nrState+" ; NR_RANGE="+nrRange+
             " ; NR_LINK="+nrLink+" ; PCC_HIGH="+physicalHigh+" ; DISPLAY="+displayRat+"/"+displayOverride;
@@ -352,9 +367,9 @@ final class N78Monitor {
         if(regAt>=0)deadline=Math.min(deadline,regAt+N78Policy.RANGE_MAX_AGE_MS);
         if(deadline!=Long.MAX_VALUE&&!stopped)main.postDelayed(expiry,Math.max(1,deadline-now));
     }
-    private void setActive(boolean next){
-        if(!next)activeUntil=-1;
-        if(active==next)return;active=next;
+    private void setMode(int next){
+        if(next==RadioLabelPolicy.NORMAL)activeUntil=-1;
+        if(mode==next)return;mode=next;
         ArrayList<Drawable> targets;
         synchronized(views){targets=new ArrayList<>(views.keySet());}
         int swapped=0;
@@ -363,7 +378,7 @@ final class N78Monitor {
             // Keep weak references even after swaps: One UI may reuse old instances.
             // No strong retention and no drawing-time registration.
         }catch(Throwable ignored){}
-        log("Rendu : "+(next?"avancé":"normal")+" ; "+targets.size()+" drawables vivants ; "+swapped+" vues actualisées (géométrie 4.8.1)");
+        log("Rendu : "+(next==RadioLabelPolicy.ADVANCED?"avancé":next==RadioLabelPolicy.EVOLUTION?"5Ge":"normal")+" ; "+targets.size()+" drawables vivants ; "+swapped+" vues actualisées (géométrie 4.8.1)");
     }
     void renderFailure(){main.post(()->stop("drawable incompatible"));}
     private void guard(String source,Runnable work){
