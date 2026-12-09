@@ -6,27 +6,27 @@ import java.util.Map;
 
 /** Harmonized fan-made glyph pack, with native 5G alpha mask from the supplied export. */
 final class TmoPack {
-    static final String MONO="t-mobile", COLOR="t-mobile_colored";
-    static final int MAGENTA=0xE20074;
-    private static final String MP="sexy_tmo_", CP="sexy_tmo_color_";
+    static final String MONO="t-mobile", COLOR="t-mobile_colored", RED="t-mobile_free_red";
+    static final int MAGENTA=0xE20074, FREE_RED=0xE1000F;
+    private static final String MP="sexy_tmo_", CP="sexy_tmo_color_", RP="sexy_tmo_free_red_";
     private static final String[] KEYS={"1x","2g","3g","4g","4g_plus","lte","lte_plus","e","g","h","h_plus","5g","5g_uc","5ge"};
     private static final String[] LABELS={"1X","2G","3G","4G","4G+","LTE","LTE+","E","G","H","H+","5G","5GUC","5Ge"};
-    static boolean carrier(String c){return MONO.equals(c)||COLOR.equals(c);}
+    static boolean carrier(String c){return MONO.equals(c)||COLOR.equals(c)||RED.equals(c);}
     static String key(String n){
         if(n==null)return "";
-        String k=n.startsWith(CP)?n.substring(CP.length()):n.startsWith(MP)?n.substring(MP.length()):"";
+        String k=n.startsWith(RP)?n.substring(RP.length()):n.startsWith(CP)?n.substring(CP.length()):n.startsWith(MP)?n.substring(MP.length()):"";
         for(String x:KEYS)if(x.equals(k))return k;
         return "";
     }
     static boolean owns(String n){return !key(n).isEmpty();}
-    static boolean colored(String n){return n!=null&&n.startsWith(CP)&&"5g_uc".equals(key(n));}
-    static String label(String n){String k=key(n);for(int i=0;i<KEYS.length;i++)if(KEYS[i].equals(k))return LABELS[i]+(colored(n)?" · UC magenta":"");return n;}
+    static boolean colored(String n){return n!=null&&(n.startsWith(CP)||n.startsWith(RP))&&"5g_uc".equals(key(n));}
+    static String label(String n){String k=key(n);for(int i=0;i<KEYS.length;i++)if(KEYS[i].equals(k))return LABELS[i]+(colored(n)?(n.startsWith(RP)?" · UC rouge Free":" · UC magenta"):"");return n;}
     static ArrayList<String> choices(String carrier,String group){
         ArrayList<String> out=new ArrayList<>();if(!carrier(carrier))return out;
         String k="5g_adv".equals(group)?"5g_uc":"hplus".equals(group)?"h_plus":group;
-        for(String v:KEYS)if(v.equals(k)){out.add((COLOR.equals(carrier)?CP:MP)+k);break;}
+        for(String v:KEYS)if(v.equals(k)){out.add((RED.equals(carrier)?RP:COLOR.equals(carrier)?CP:MP)+k);break;}
         // Optional cosmetic alternative, never the default for any RAT.
-        if("5g".equals(group))out.add((COLOR.equals(carrier)?CP:MP)+"5ge");
+        if("5g".equals(group))out.add((RED.equals(carrier)?RP:COLOR.equals(carrier)?CP:MP)+"5ge");
         return out;
     }
     static final class Mask {
@@ -89,7 +89,7 @@ final class TmoPack {
             // iPhone-style UC: U above C, with four transparent rows between them.
             Mask uc=new Mask(14,30,"eNqdj7tLgmEUxp/3+75E7TIUQRBIF4KGlnALivagsSWof6CcGiIqaakQi4LGIESytpocigYH6eJQQhJdyMEizcEwIW/f+/R+GjS0dabzO5fnPMebTt84IAzMZt6eXZtkptGiBbLY45cy5bRoXpqf3X7ypU6Uhb/0+ksbqmepiBr5JLNOw7BjkTLvmmGF4wC0KymTjr5SxfxYHpuMsMhdYJ2SVlSY6xKa8H3ViNduaBAYXDuNxw6m7Qr+HTraPOG7h+j2ECB0TCTrF6qBFmBKJaVYNMcyT/TeQpXnA0BnSFXntmi+t0PT0LB/fLR0KxmADT8+0uSqZlgv6Zounsg92IRQPQFxKM1shzXUeplIhIZZYny0yeGOKE0P/Na3KeWgzLDy4s3XvZjBZrWJ/pWz+8eLnRGl8w0ZJbi8");
             Image out=new Image(49+uc.w+2);out.paste(native5g,0,0,0xFFFFFF);
-            int rgb=colored(name)?MAGENTA:0xFFFFFF;
+            int rgb=colored(name)?(name.startsWith(RP)?FREE_RED:MAGENTA):0xFFFFFF;
             out.paste(uc,49,6,rgb);return out;
         }
         String label=null;for(int i=0;i<KEYS.length;i++)if(KEYS[i].equals(k))label=LABELS[i];
