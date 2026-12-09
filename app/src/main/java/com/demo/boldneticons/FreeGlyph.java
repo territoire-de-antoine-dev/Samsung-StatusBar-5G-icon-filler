@@ -65,25 +65,41 @@ final class FreeGlyph extends Drawable {
         {30,108,68,19}
     };
     private final float leftTextOffset;
-    private static float fittedLeftOffset(Shape five){
-        // Keep the entire measured pattern rigid. Tuck it against the actual
-        // upright Free digit, without intersecting the glyph at any stroke.
+    private final float[] leftStrokeX;
+    private static final float LEFT_CONTOUR_GAP=.22f;
+    private static float fittedLeftOffset(Shape five,float[] positions){
+        // Fit each capsule separately to the actual digit. A rigid block was
+        // held away from the 5 by its top stroke, leaving an excessive gap
+        // beside the other strokes (especially the third).
         final int precision=128;
         Path scaled=new Path(five.path);
         Matrix matrix=new Matrix();matrix.setScale(precision,precision);scaled.transform(matrix);
-        Region ink=new Region();ink.setPath(scaled,new Region(-2,-2,(int)Math.ceil(five.width*precision)+2,(int)Math.ceil(CAP*precision)+2));
-        float offset=0f;
-        for(int[] s:LEFT_STROKES){
-            Region strip=new Region(ink);
-            int y0=(int)Math.floor(s[1]*LEFT_UNIT*precision),y1=(int)Math.ceil((s[1]+s[3])*LEFT_UNIT*precision);
-            strip.op(new Rect(-2,y0,(int)Math.ceil(five.width*precision)+2,y1),Region.Op.INTERSECT);
-            if(!strip.isEmpty()){
-                float right=(s[0]+s[2])*LEFT_UNIT;
-                offset=Math.max(offset,right+.48f-strip.getBounds().left/(float)precision);
+        int rightBound=(int)Math.ceil(five.width*precision)+2;
+        Region ink=new Region();ink.setPath(scaled,new Region(-2,-2,rightBound,(int)Math.ceil(CAP*precision)+2));
+        float left=0f;
+        for(int i=0;i<LEFT_STROKES.length;i++){
+            int[] s=LEFT_STROKES[i];
+            float top=s[1]*LEFT_UNIT, height=s[3]*LEFT_UNIT, radius=height/2f;
+            float limit=Float.POSITIVE_INFINITY;
+            int y0=(int)Math.floor(top*precision),y1=(int)Math.ceil((top+height)*precision);
+            // Account for the rounded right end instead of treating every
+            // capsule as a rectangular bounding box.
+            for(int y=y0;y<y1;y++){
+                Region strip=new Region(ink);
+                strip.op(new Rect(-2,y,rightBound,y+1),Region.Op.INTERSECT);
+                if(strip.isEmpty())continue;
+                float dy=Math.max(0f,Math.abs((y+.5f)/precision-top-radius)-.5f/precision);
+                float inset=radius-(float)Math.sqrt(Math.max(0f,radius*radius-dy*dy));
+                limit=Math.min(limit,strip.getBounds().left/(float)precision+inset-LEFT_CONTOUR_GAP);
             }
+            if(Float.isInfinite(limit))limit=-LEFT_CONTOUR_GAP;
+            positions[i]=limit-s[2]*LEFT_UNIT;
+            left=Math.min(left,positions[i]);
         }
-        // Keep the original text position only as far right as necessary.
-        return Math.max(offset,0f);
+        // Normalize to the new true left edge, preserving the original lengths,
+        // thicknesses and vertical spacing. No clipping or scaling of the 5.
+        for(int i=0;i<positions.length;i++)positions[i]-=left;
+        return -left;
     }
     private final Paint paint=new Paint(Paint.ANTI_ALIAS_FLAG);
     private int alpha=255;
@@ -102,7 +118,8 @@ final class FreeGlyph extends Drawable {
         if(speedLeft)label="5G";
         main=new Line(label,CAP,GAP);
         speedPlus=(speed||speedLeft)?new Shape('+',PLUS_HEIGHT):null;
-        leftTextOffset=speedLeft?fittedLeftOffset(main.shapes.get(0)):0f;
+        leftStrokeX=speedLeft?new float[LEFT_STROKES.length]:null;
+        leftTextOffset=speedLeft?fittedLeftOffset(main.shapes.get(0),leftStrokeX):0f;
         width=(main.width+(speed?2*SPEED_GAP+speedPlus.width+SPEED_WIDTH:speedLeft?leftTextOffset+SPEED_GAP+speedPlus.width:0)+2*PAD)*contentScale;
     }
     @Override public int getIntrinsicWidth(){return Math.max(1,Math.round(width*density));}
@@ -123,8 +140,10 @@ final class FreeGlyph extends Drawable {
             // Same Free 5G and plus outlines, cap height and optical baseline as before.
             float top=(HEIGHT-CAP)/2;
             float x=PAD;
-            for(int[] stroke:LEFT_STROKES)
-                drawSpeedStroke(canvas,x+stroke[0]*LEFT_UNIT,top+stroke[1]*LEFT_UNIT,stroke[2]*LEFT_UNIT,stroke[3]*LEFT_UNIT);
+            for(int i=0;i<LEFT_STROKES.length;i++){
+                int[] stroke=LEFT_STROKES[i];
+                drawSpeedStroke(canvas,x+leftStrokeX[i],top+stroke[1]*LEFT_UNIT,stroke[2]*LEFT_UNIT,stroke[3]*LEFT_UNIT);
+            }
             float textX=PAD+leftTextOffset;
             main.draw(canvas,paint,textX,top,CAP,GAP);
             int part=canvas.save();
