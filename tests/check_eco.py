@@ -48,16 +48,16 @@ assert 'DataIconGeometry.commonWidth(' not in src
 assert 'DataIconGeometry.centered(w,h,advancedInk.width(),advancedInk.height()' in src
 drawable=Path("app/src/main/java/com/demo/boldneticons/N78Drawable.java").read_text()
 assert 'view.getDrawable()==this' in drawable and 'view.setImageDrawable(replacement)' in drawable
-assert 'allocatedAdvanced?advanced:normal' in drawable
+assert 'artwork(allocatedMode)' in drawable
 assert '((N78Drawable)d).refresh(next)' in radio
 assert 'geometry=4.8.1' in src
-assert 'new N78Monitor(context,config.getBoolean("freePccRange",false))' in src
+assert 'new N78Monitor(context,false)' in src
 assert 'getter(PhysicalChannelConfig.class,"getFrequencyRange")' in radio
 assert 'boolean nextHigh=nr&&allHigh&&!other&&!narrow' in radio
 assert 'N78Policy.revokePcc(' in radio
 assert 'if(regAt>=0)deadline=' in radio
 assert 'views.remove(d)' not in radio
-assert 'state.monitor.isN78Active()' in drawable
+assert 'state.monitor.currentMode()' in drawable
 assert 'invalidateOlder(now)' in radio
 assert 'N78Policy.deadline(' in radio
 assert 'freeRangeFallback=new CheckBox' not in ui
