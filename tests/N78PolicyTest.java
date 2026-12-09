@@ -56,7 +56,7 @@ public final class N78PolicyTest {
         check(decision(true,true,NOW,ABSENT,t,false,UNKNOWN,-1,UNKNOWN,-1,NR_UP,3,true,t,-1,true)==NORMAL,"LTE-only list");
         check(decision(true,true,NOW,UNKNOWN,t,true,UNKNOWN,-1,UNKNOWN,-1,NR_UP,3,false,t,-1,true)==NORMAL,"not Free / disabled");
         check(decision(true,true,NOW,UNKNOWN,t,true,UNKNOWN,-1,UNKNOWN,-1,NR_DOWN,3,true,t,-1,true)==NORMAL,"NR loss");
-        check(decision(true,true,NOW,UNKNOWN,NOW-600000,true,UNKNOWN,-1,UNKNOWN,-1,NR_UP,3,true,t,-1,true)==PCC_RANGE_INFERRED,"unchanged serving HIGH persists");
+        check(decision(true,true,NOW,UNKNOWN,NOW-600000,true,UNKNOWN,-1,UNKNOWN,-1,NR_UP,3,true,t,-1,true)==NORMAL,"old coarse HIGH cannot remain active");
         check(decision(true,true,NOW,UNKNOWN,t,true,UNKNOWN,-1,UNKNOWN,-1,NR_UP,3,true,NOW-RANGE_MAX_AGE_MS,-1,true)==PCC_RANGE_INFERRED,"fresh PCC with unchanged connected context");
         check(physicalBand(78,156510,0,3)==OTHER,"contradictory low channel must veto");
         check(physicalBand(0,156510,0,3)==OTHER,"n28 ARFCN overrides HIGH");
@@ -65,23 +65,28 @@ public final class N78PolicyTest {
         check(decision(true,true,NOW,UNKNOWN,t+1,true,UNKNOWN,-1,UNKNOWN,-1,NR_UP,3,true,t,t,true)==PCC_RANGE_INFERRED,"new HIGH PCC after handover, unchanged registration");
         check(decision(true,true,NOW,UNKNOWN,t+1,true,UNKNOWN,-1,UNKNOWN,-1,NR_UP,3,true,t+2,t,true)==PCC_RANGE_INFERRED,"new coherent reports");
         long expiry=deadline(PCC_RANGE_INFERRED,t,-1,-1,t+100);
-        check(expiry==UNTIL_NEXT_EVENT&&displayActive(true,t,expiry)&&displayActive(true,t+3600000,expiry)&&!displayActive(false,t,expiry),"persistent PCC drawable follows event state");
+        check(expiry==t+INFERRED_MAX_AGE_MS&&displayActive(true,t,expiry)&&!displayActive(true,expiry,expiry)&&!displayActive(false,t,expiry),"inferred drawable expires");
         check(deadline(PCC_CONFIRMED,t,-1,-1,-1)==UNTIL_NEXT_EVENT,"direct PCC event lifetime");
         check(revokePcc(true,true,false,false,false,false),"lost HIGH");
         check(revokePcc(true,true,false,true,false,false),"n28 narrow");
         check(revokePcc(true,false,false,false,false,false),"omitted NR");
         check(!revokePcc(true,true,true,false,false,false),"stable n78");
         check(indicates5g(13,3)&&indicates5g(20,0)&&!indicates5g(13,0),"display downgrade hint");
-        check(deadline(PCC_RANGE_INFERRED,t,-1,-1,t-100000)==UNTIL_NEXT_EVENT,"no arbitrary PCC lease");
+        check(deadline(PCC_RANGE_INFERRED,t,-1,-1,t-100000)==t+INFERRED_MAX_AGE_MS,"lease uses PCC only");
         check(decision(true,true,NOW,OTHER,t,true,UNKNOWN,-1,UNKNOWN,-1,NR_UP,3,true,t-100000,-1,true)==NORMAL,"fresh LOW vetoes old high context");
         check(decision(true,true,NOW,UNKNOWN,t,true,UNKNOWN,-1,UNKNOWN,-1,NR_DOWN,3,false,t-100000,-1,true)==NORMAL,"disconnected context");
         // Same immutable callback snapshots across one hour of quiet radio state.
         long start=1000L;
         for(long elapsed:new long[]{0L,15000L,60000L,3600000L}){
             long now=start+elapsed;
-            check(decision(true,true,now,UNKNOWN,start,true,UNKNOWN,-1,UNKNOWN,-1,NR_UP,3,true,start,-1,true)==PCC_RANGE_INFERRED,"stable HIGH at "+elapsed);
+            check(decision(true,true,now,UNKNOWN,start,true,UNKNOWN,-1,UNKNOWN,-1,NR_UP,3,true,start,-1,true)==(elapsed<INFERRED_MAX_AGE_MS?PCC_RANGE_INFERRED:NORMAL),"bounded HIGH at "+elapsed);
         }
         long handover=start+3600000L;
+        check(decision(true,true,handover,MATCH,start,true,UNKNOWN,-1,UNKNOWN,-1,NR_UP,3,true,start,-1,true)==PCC_CONFIRMED,"explicit n78 remains stable one hour");
+        check(decision(true,true,NOW,UNKNOWN,t,true,MATCH,t-1,UNKNOWN,-1,NR_UP,3,false,t,-1,false)==NORMAL,"new incomplete PCC cannot resurrect older CellInfo");
+        check(decision(true,true,NOW,UNKNOWN,t,true,UNKNOWN,-1,MATCH,t-1,NR_UP,3,false,t,-1,false)==NORMAL,"new incomplete PCC cannot resurrect older registration");
+        check(decision(true,true,NOW,UNKNOWN,t,true,MATCH,t+1,UNKNOWN,-1,NR_UP,3,false,t,-1,false)==CELL_CONFIRMED,"new direct identity can restore n78");
+        check(physicalBand(28,156510,0,3)==OTHER,"reported ServiceMode n28 wins over HIGH");
         check(decision(true,true,handover,OTHER,handover,true,UNKNOWN,-1,UNKNOWN,-1,NR_UP,3,true,start,handover-1,false)==NORMAL,"LOW replacement revokes immediately");
         check(decision(true,true,handover,ABSENT,handover,false,UNKNOWN,-1,UNKNOWN,-1,NR_UP,3,true,start,handover-1,false)==NORMAL,"NR release revokes");
         check(decision(true,true,handover,UNKNOWN,start,true,UNKNOWN,-1,UNKNOWN,-1,NR_UP,3,true,start,handover,false)==NORMAL,"old PCC cannot survive watermark");
