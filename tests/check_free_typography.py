@@ -10,6 +10,10 @@ assert src.count('canvas.drawRoundRect(')==3
 assert 'CAP=10f, HEIGHT=16f, GAP=.55f, PAD=.4f' in src
 assert 'Paint.Style.STROKE' not in src
 assert 'if(speedLeft)label="5G"' in src
-assert src.count('drawSpeedStroke(canvas,')==4
-assert 'speedLeft?2*SPEED_GAP+speedPlus.width+LEFT_SPEED_WIDTH' in src
+assert 'for(int[] stroke:LEFT_STROKES)' in src
+assert '{72,-3,51,19}' in src and '{42,34,68,19}' in src
+assert '{0,73,84,19}' in src and '{30,108,68,19}' in src
+assert 'LEFT_UNIT=CAP/132f' in src
+assert 'strip.op(' in src and 'fittedLeftOffset(main.shapes.get(0))' in src
+assert 'speedLeft?leftTextOffset+SPEED_GAP+speedPlus.width' in src
 print("Restored typography and speed glyph source guards passed")
