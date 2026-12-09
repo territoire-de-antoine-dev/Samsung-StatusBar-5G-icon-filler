@@ -75,7 +75,7 @@ public final class MainActivity extends Activity {
         freePccRange.setText("Free France : déduction n78 par porteuse NR haute (PCC)");
         freePccRange.setChecked(false);freePccRange.setVisibility(android.view.View.GONE);add(root,freePccRange,4);
         freePccRange.setEnabled(smartN78.isChecked());
-        add(root,text("Mode automatique, sans ouvrir ServiceMode : seuls les champs radio explicites sont utilisés. Si la bande ou l’agrégation n’est pas identifiable, le glyphe normal est conservé.",13),4);
+        add(root,text("Mode automatique, sans ouvrir ServiceMode : les champs explicites sont prioritaires. Sur Free France uniquement, plage NR et largeur de porteuse concordantes peuvent servir de déduction. Si les données sont insuffisantes, le glyphe normal est conservé.",13),4);
         smartN78.setOnCheckedChangeListener((v,checked)->{freePccRange.setEnabled(checked&&smartN78.isEnabled());if(checked)forceAdvanced.setChecked(false);});
         forceAdvanced.setOnCheckedChangeListener((v,checked)->{if(checked)smartN78.setChecked(false);});
         if(smartN78.isChecked())forceAdvanced.setChecked(false);
@@ -88,7 +88,7 @@ public final class MainActivity extends Activity {
         export=new Button(this);export.setText("Exporter les icônes natives (ZIP)");export.setEnabled(false);add(root,export,4);
         export.setOnClickListener(v->{Intent i=new Intent(Intent.ACTION_CREATE_DOCUMENT);i.setType("application/zip");i.addCategory(Intent.CATEGORY_OPENABLE);i.putExtra(Intent.EXTRA_TITLE,"Samsung-carrier-icons.zip");startActivityForResult(i,EXPORT);});
         Button refresh=new Button(this);refresh.setText("Actualiser le catalogue");add(root,refresh,4);refresh.setOnClickListener(v->loadCatalog(true));
-        add(root,text("Catalogue 4.9.12 · Trois états automatiques : pack Free Mobile non officiel, typographie harmonisée. Profils CSC issus des firmwares S23 extraits. Singtel, StarHub et M1 : aucun style distinct établi ; KDDI et SoftBank : CSC non extraits. Les profils vérifiés utilisent les ressources natives locales, sans substitution générique. Activez le module pour SystemUI dans LSPosed. Après application, redémarrez normalement l’appareil pour charger le style.",14),16);
+        add(root,text("Catalogue 4.9.13 · Preuves radio et repli Free : pack Free Mobile non officiel, typographie harmonisée. Profils CSC issus des firmwares S23 extraits. Singtel, StarHub et M1 : aucun style distinct établi ; KDDI et SoftBank : CSC non extraits. Les profils vérifiés utilisent les ressources natives locales, sans substitution générique. Activez le module pour SystemUI dans LSPosed. Après application, redémarrez normalement l’appareil pour charger le style.",14),16);
         loadCatalog(false);
     }
     private static String canonical(String c){return RegionalProfiles.supported(c);}
