@@ -8,7 +8,8 @@ final class N78Policy {
     static final int NR_UNKNOWN=-1, NR_DOWN=0, NR_UP=1;
     static final long RANGE_MAX_AGE_MS=15000L;
     static final long CELL_MAX_AGE_MS=10000L;
-    static final long PHYSICAL_MAX_AGE_MS=15000L;
+    // PCC is a replace-on-change snapshot, not a periodic measurement.
+    static final long UNTIL_NEXT_EVENT=Long.MAX_VALUE;
     static boolean serving(int status){return status==1||status==2;}
     // Android network types: UNKNOWN=0, LTE=13, LTE_CA=19, NR=20.
     static boolean dataRatEligible(int rat){return rat==0||rat==13||rat==19||rat==20;}
@@ -28,12 +29,13 @@ final class N78Policy {
         return (hasChannel||hasFrequency)?AMBIGUOUS:UNKNOWN;
     }
     static boolean fresh(long now,long stamp,long max){return stamp>=0&&stamp<=now&&now-stamp<max;}
+    static boolean current(long now,long stamp,long lossAt){return stamp>=0&&stamp<=now&&stamp>lossAt;}
     static long deadline(int decision,long physicalAt,long cellAt,long regAt,long serviceAt){
         switch(decision){
-            case PCC_CONFIRMED:return physicalAt+PHYSICAL_MAX_AGE_MS;
+            case PCC_CONFIRMED:return UNTIL_NEXT_EVENT;
             case CELL_CONFIRMED:return cellAt+CELL_MAX_AGE_MS;
             case REG_CONFIRMED:return regAt+RANGE_MAX_AGE_MS;
-            case PCC_RANGE_INFERRED:return physicalAt+PHYSICAL_MAX_AGE_MS;
+            case PCC_RANGE_INFERRED:return UNTIL_NEXT_EVENT;
             default:return -1;
         }
     }
@@ -78,10 +80,10 @@ final class N78Policy {
                         int cell,long cellAt,int regBand,long regAt,
                         int nrLink,int nrRange,boolean highAllowed,long serviceAt,long lossAt,boolean pccHigh){
         if(!single||!connected)return NORMAL;
-        boolean p=fresh(now,physicalAt,PHYSICAL_MAX_AGE_MS)&&physicalAt>lossAt;
+        boolean p=current(now,physicalAt,lossAt);
         boolean c=fresh(now,cellAt,CELL_MAX_AGE_MS)&&cellAt>lossAt;
         boolean r=fresh(now,regAt,RANGE_MAX_AGE_MS)&&regAt>lossAt;
-        boolean s=fresh(now,serviceAt,RANGE_MAX_AGE_MS)&&serviceAt>lossAt;
+        boolean s=current(now,serviceAt,lossAt);
         // Strict band evidence only. Coarse ranges and icon overrides cannot
         // distinguish n28 from n78 during a handover with stale framework state.
         if(s&&(nrLink==NR_DOWN||nrRange==1||nrRange==2||nrRange==4))return NORMAL;
@@ -91,9 +93,10 @@ final class N78Policy {
         if(r&&regBand==MATCH&&(!p||physical!=ABSENT||regAt>physicalAt))return REG_CONFIRMED;
         if(c&&cell==MATCH&&(!p||physical!=ABSENT||cellAt>physicalAt))return CELL_CONFIRMED;
         // Require a serving NR PCC that itself reports HIGH, not just global ServiceState.
-        // ServiceState is a change notification, not a periodic band sample.
-        // Its last connected/home-network state is context only; the actual PCC
-        // must be fresh. Never extend the PCC lease using a ServiceState event.
+        // Both PCC and ServiceState are change notifications. The latest PCC
+        // remains current until replaced or revoked by a contradictory event.
+        // CellInfo timestamps and registration identity retain their age limits.
+        // Neither the display override nor a global HIGH range can promote UC.
         if(p&&physicalNr&&pccHigh&&nrLink==NR_UP&&nrRange==3&&highAllowed
             &&(physical==UNKNOWN||physical==AMBIGUOUS))return PCC_RANGE_INFERRED;
         return NORMAL;

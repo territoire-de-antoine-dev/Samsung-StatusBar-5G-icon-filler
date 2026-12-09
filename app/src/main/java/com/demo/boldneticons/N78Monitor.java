@@ -290,7 +290,7 @@ final class N78Monitor {
                 String summary=nr?details.toString():"aucune NR servante rapportée";
                 if(!summary.equals(lastPccDetails)){lastPccDetails=summary;log("PCC brut (sans identifiant) : "+summary);}
                 physicalNr=nr;physicalAt=now;
-                // Fresh serving PCC can use unchanged connected/home-network context.
+                // Latest serving PCC can use unchanged connected/home-network context.
                 // No prior band observation is carried into a new PCC.
                 evaluate("PCC");
             });
@@ -325,7 +325,9 @@ final class N78Monitor {
     }
     private void evaluate(String why){
         long now=SystemClock.elapsedRealtime();
-        if(!N78Policy.fresh(now,physicalAt,N78Policy.PHYSICAL_MAX_AGE_MS)){physical=N78Policy.UNKNOWN;physicalAt=-1;physicalNr=false;physicalHigh=false;}
+        // PCC describes the last delivered carrier configuration. No age-based
+        // removal: the next PCC, handover, disconnection or contradictory report
+        // replaces/revokes it. CellInfo and registration identity still expire.
         if(!N78Policy.fresh(now,cellAt,N78Policy.CELL_MAX_AGE_MS)){cell=N78Policy.UNKNOWN;cellAt=-1;}
         // Expire only the registered NR identity, not stable registration context.
         if(!N78Policy.fresh(now,regAt,N78Policy.RANGE_MAX_AGE_MS)){regBand=N78Policy.UNKNOWN;regAt=-1;}
@@ -339,11 +341,11 @@ final class N78Monitor {
             " ; data="+connected+" ; SIM unique="+eligible+" ; PCC="+N78Policy.label(physical)+
             " ; CellInfo="+N78Policy.label(cell)+" ; NR_STATE="+nrState+" ; NR_RANGE="+nrRange+
             " ; NR_LINK="+nrLink+" ; PCC_HIGH="+physicalHigh+" ; DISPLAY="+displayRat+"/"+displayOverride;
-        if(!msg.equals(lastLog)){lastLog=msg;log(msg+" ; "+why+" ; PCC_AGE_MS="+(physicalAt<0?-1:now-physicalAt)+" ; SS_AGE_MS="+(serviceAt<0?-1:now-serviceAt)+" ; LEASE_MS="+(activeUntil<0?0:Math.max(0,activeUntil-now)));}
+        if(!msg.equals(lastLog)){lastLog=msg;log(msg+" ; "+why+" ; PCC_AGE_MS="+(physicalAt<0?-1:now-physicalAt)+" ; SS_AGE_MS="+(serviceAt<0?-1:now-serviceAt)+" ; VALIDITE="+(activeUntil==N78Policy.UNTIL_NEXT_EVENT?"jusqu’au prochain événement":activeUntil<0?"aucune":Math.max(0,activeUntil-now)+" ms"));}
         // A single expiration runnable, no periodic calls. Display events never renew evidence.
         main.removeCallbacks(expiry);
         long deadline=Long.MAX_VALUE;
-        if(physicalAt>=0)deadline=Math.min(deadline,physicalAt+N78Policy.PHYSICAL_MAX_AGE_MS);
+        // No PCC expiration task: only actual timestamped fallback samples expire.
         if(cellAt>=0)deadline=Math.min(deadline,cellAt+N78Policy.CELL_MAX_AGE_MS);
         if(regAt>=0)deadline=Math.min(deadline,regAt+N78Policy.RANGE_MAX_AGE_MS);
         if(deadline!=Long.MAX_VALUE&&!stopped)main.postDelayed(expiry,Math.max(1,deadline-now));

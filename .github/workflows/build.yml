@@ -64,9 +64,9 @@ jobs:
           SIGNER="$(find "${ANDROID_HOME:-$ANDROID_SDK_ROOT}/build-tools" -type f -name apksigner | sort -V | tail -n 1)"
           test -n "$SIGNER"
           "$SIGNER" verify --verbose app/build/outputs/apk/debug/app-debug.apk
-          cp app/build/outputs/apk/debug/app-debug.apk SexyDataIcons-4.9.8.apk
+          cp app/build/outputs/apk/debug/app-debug.apk SexyDataIcons-4.9.9.apk
       - uses: actions/upload-artifact@v4
         with:
           name: SexyDataIcons-apk
-          path: SexyDataIcons-4.9.8.apk
+          path: SexyDataIcons-4.9.9.apk
           if-no-files-found: error

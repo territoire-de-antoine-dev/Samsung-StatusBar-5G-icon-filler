@@ -62,4 +62,9 @@ assert 'invalidateOlder(now)' in radio
 assert 'N78Policy.deadline(' in radio
 assert 'freeRangeFallback=new CheckBox' not in ui
 assert 'Bitmap stock=' not in src  # prevent collision with boolean stock in applyIfReady
-print("4.9.8 legacy geometry and event-state guards passed")
+policy=Path("app/src/main/java/com/demo/boldneticons/N78Policy.java").read_text()
+assert 'PHYSICAL_MAX_AGE_MS' not in radio and 'PHYSICAL_MAX_AGE_MS' not in policy
+assert 'case PCC_RANGE_INFERRED:return UNTIL_NEXT_EVENT;' in policy
+assert 'boolean p=current(now,physicalAt,lossAt)' in policy
+assert 'if(cellAt>=0)deadline=' in radio and 'if(regAt>=0)deadline=' in radio
+print("4.9.9 persistent PCC, bounded measurements and legacy geometry guards passed")
