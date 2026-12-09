@@ -53,6 +53,8 @@ final class FreeGlyph extends Drawable {
     private static final float SPEED_GAP=.85f, SPEED_WIDTH=4.2f, PLUS_HEIGHT=5.6f;
     private final Line main;
     private final Shape speedPlus;
+    private final boolean speedLeft;
+    private static final float LEFT_SPEED_WIDTH=8.5f;
     private final Paint paint=new Paint(Paint.ANTI_ALIAS_FLAG);
     private int alpha=255;
     private ColorFilter filter;
@@ -65,10 +67,12 @@ final class FreeGlyph extends Drawable {
         // Reserve a consistent lower strip for separate traffic arrows, if requested.
         this.contentScale=reserve?.72f:1f;
         boolean speed="5g_speed".equals(key);
+        speedLeft="5g_speed_left".equals(key);
         String label=speed?"5G":FreePack.text(key);
+        if(speedLeft)label="5G";
         main=new Line(label,CAP,GAP);
-        speedPlus=speed?new Shape('+',PLUS_HEIGHT):null;
-        width=(main.width+(speed?2*SPEED_GAP+speedPlus.width+SPEED_WIDTH:0)+2*PAD)*contentScale;
+        speedPlus=(speed||speedLeft)?new Shape('+',PLUS_HEIGHT):null;
+        width=(main.width+(speed?2*SPEED_GAP+speedPlus.width+SPEED_WIDTH:speedLeft?2*SPEED_GAP+speedPlus.width+LEFT_SPEED_WIDTH:0)+2*PAD)*contentScale;
     }
     @Override public int getIntrinsicWidth(){return Math.max(1,Math.round(width*density));}
     @Override public int getIntrinsicHeight(){return Math.max(1,Math.round(HEIGHT*density));}
@@ -83,7 +87,22 @@ final class FreeGlyph extends Drawable {
         canvas.scale(scale*contentScale,scale*contentScale);
         paint.setColor(Color.WHITE);paint.setAlpha(alpha);paint.setColorFilter(filter);paint.setStyle(Paint.Style.FILL);
         float center=width/contentScale/2;
-        if(speedPlus!=null){
+        if(speedLeft){
+            // Four staggered rounded strokes on the left, drawn at native output scale.
+            // Same Free 5G and plus outlines, cap height and optical baseline as before.
+            float top=(HEIGHT-CAP)/2;
+            float x=PAD;
+            drawSpeedStroke(canvas,x+5.0f,top+.15f,3.5f);
+            drawSpeedStroke(canvas,x+2.9f,top+2.8f,4.7f);
+            drawSpeedStroke(canvas,x,top+5.65f,5.75f);
+            drawSpeedStroke(canvas,x+2.1f,top+8.3f,4.7f);
+            float textX=PAD+LEFT_SPEED_WIDTH+SPEED_GAP;
+            main.draw(canvas,paint,textX,top,CAP,GAP);
+            int part=canvas.save();
+            canvas.translate(textX+main.width+SPEED_GAP,top+(CAP-PLUS_HEIGHT)/2);
+            canvas.drawPath(speedPlus.path,paint);
+            canvas.restoreToCount(part);
+        }else if(speedPlus!=null){
             // Same 5G typography, same cap height and baseline as the plain 5G.
             // Plus and three short speed strokes sit side-by-side, not stacked.
             float top=(HEIGHT-CAP)/2;
@@ -103,5 +122,8 @@ final class FreeGlyph extends Drawable {
             main.draw(canvas,paint,center-main.width/2,(HEIGHT-CAP)/2,CAP,GAP);
         }
         canvas.restoreToCount(save);
+    }
+    private void drawSpeedStroke(Canvas c,float x,float y,float length){
+        c.drawRoundRect(x,y,x+length,y+1.35f,.675f,.675f,paint);
     }
 }
