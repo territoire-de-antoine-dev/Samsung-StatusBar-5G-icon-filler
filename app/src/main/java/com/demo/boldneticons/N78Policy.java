@@ -4,7 +4,7 @@ package com.demo.boldneticons;
 final class N78Policy {
     static final int UNKNOWN=0, OTHER=1, MATCH=2, AMBIGUOUS=3, ABSENT=4;
     // Decision values encode provenance, not a radio technology or display override.
-    static final int NORMAL=0, PCC_CONFIRMED=1, CELL_CONFIRMED=2, SERVICE_INFERRED=3, PCC_RANGE_INFERRED=4, REG_CONFIRMED=5;
+    static final int NORMAL=0, PCC_CONFIRMED=1, CELL_CONFIRMED=2, SERVICE_INFERRED=3, PCC_RANGE_INFERRED=4, REG_CONFIRMED=5, SAMSUNG_SCREEN_CONFIRMED=6;
     static final int NR_UNKNOWN=-1, NR_DOWN=0, NR_UP=1;
     static final long RANGE_MAX_AGE_MS=15000L;
     static final long CELL_MAX_AGE_MS=10000L;
@@ -108,6 +108,7 @@ final class N78Policy {
             case PCC_CONFIRMED:return "PCC_BAND";
             case CELL_CONFIRMED:return "CELLINFO_BAND";
             case REG_CONFIRMED:return "PS_NR_IDENTITY";
+            case SAMSUNG_SCREEN_CONFIRMED:return "SAMSUNG_SCREEN";
             case SERVICE_INFERRED:return "FREE_SERVICE_HIGH";
             case PCC_RANGE_INFERRED:return "FREE_SERVING_PCC_HIGH";
             default:return "NONE";
