@@ -1,7 +1,7 @@
 name: Build APK
 on:
   push:
-    branches: [main, v4.9.9-iphone-uc, v4.9.9-iphone-uc-free-red]
+    branches: [main, v4.9.9-iphone-uc, v4.9.9-iphone-uc-free-red, v4.9.9-vzw-enhanced-embed]
   workflow_dispatch:
 permissions:
   contents: read
@@ -40,6 +40,10 @@ jobs:
         run: |
           javac -d /tmp/regional-tests app/src/main/java/com/demo/boldneticons/TmoPack.java tests/TmoPackTest.java
           java -cp /tmp/regional-tests com.demo.boldneticons.TmoPackTest
+      - name: Test VZW Enhanced native mapping and glyph inventory
+        run: |
+          javac -d /tmp/regional-tests app/src/main/java/com/demo/boldneticons/VzwEnhancedPack.java tests/VzwEnhancedPackTest.java
+          java -cp /tmp/regional-tests com.demo.boldneticons.VzwEnhancedPackTest
       - name: Test N78 radio evidence policy
         run: |
           javac -d /tmp/regional-tests app/src/main/java/com/demo/boldneticons/N78Policy.java tests/N78PolicyTest.java
@@ -64,9 +68,9 @@ jobs:
           SIGNER="$(find "${ANDROID_HOME:-$ANDROID_SDK_ROOT}/build-tools" -type f -name apksigner | sort -V | tail -n 1)"
           test -n "$SIGNER"
           "$SIGNER" verify --verbose app/build/outputs/apk/debug/app-debug.apk
-          cp app/build/outputs/apk/debug/app-debug.apk SexyDataIcons-4.9.9-iPhone-UC-FreeRed.apk
+          cp app/build/outputs/apk/debug/app-debug.apk SexyDataIcons-4.9.9-VZW-Enhanced-Embed.apk
       - uses: actions/upload-artifact@v4
         with:
           name: SexyDataIcons-apk
-          path: SexyDataIcons-4.9.9-iPhone-UC-FreeRed.apk
+          path: SexyDataIcons-4.9.9-VZW-Enhanced-Embed.apk
           if-no-files-found: error
