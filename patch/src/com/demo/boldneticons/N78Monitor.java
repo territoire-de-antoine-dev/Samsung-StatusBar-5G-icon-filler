@@ -1,9 +1,13 @@
 package com.demo.boldneticons;
 
+import android.content.BroadcastReceiver;
 import android.content.Context;
+import android.content.Intent;
+import android.content.IntentFilter;
 import android.graphics.drawable.Drawable;
 import android.os.Handler;
 import android.os.Looper;
+import android.os.PowerManager;
 import android.os.SystemClock;
 import android.telephony.NetworkRegistrationInfo;
 import android.telephony.PhysicalChannelConfig;
@@ -53,13 +57,17 @@ public final class N78Monitor {
     private int sub = -1;
     private int errors = 0;
     private boolean started = false;
+    // Économie d'énergie : callbacks radio coupés écran éteint, rétablis à l'allumage
+    private boolean suspended = false;
+    private boolean rebindOnResume = false;
+    private BroadcastReceiver screenReceiver;
 
     private volatile int mode = LinkClassifier.NORMAL;
     private volatile int painted = -1;
     private long undecidedSince = 0;
     private String state = "initialisation";
-    private String lastDecision = "";
-    private String lastSnapshot = "";
+    private String lastReason = "";
+    private String lastCause = "";
 
     private final LinkClassifier.Snapshot snap = new LinkClassifier.Snapshot();
     private long pccAt = 0;
@@ -92,9 +100,9 @@ public final class N78Monitor {
     String report() {
         StringBuilder sb = new StringBuilder();
         sb.append(state).append(" · SIM data ").append(sub);
-        sb.append("\nDécision ").append(label(mode)).append(" · ").append(lastDecision);
+        sb.append("\nDécision ").append(label(mode)).append(" · ").append(decisionText());
         sb.append("\nDernier dessin ").append(painted < 0 ? "non observé" : label(painted));
-        sb.append("\n").append(lastSnapshot);
+        sb.append("\n").append(snapshotText());
         if (pccAt != 0) {
             sb.append("\nDernier PCC il y a ").append((SystemClock.elapsedRealtime() - pccAt) / 1000).append(" s");
         }
@@ -120,10 +128,72 @@ public final class N78Monitor {
         };
         subscriptions.addOnSubscriptionsChangedListener(context.getMainExecutor(), subsListener);
         bind();
+        registerScreenReceiver();
+    }
+
+    // ------------------------------------------------------------------ pause écran éteint
+
+    /** Écran éteint : aucune icône visible, donc aucun réveil du module. L'état courant est renvoyé dès le réabonnement. */
+    private void registerScreenReceiver() {
+        if (screenReceiver != null) return;
+        try {
+            screenReceiver = new BroadcastReceiver() {
+                @Override public void onReceive(Context c, Intent intent) {
+                    String action = intent == null ? null : intent.getAction();
+                    if (Intent.ACTION_SCREEN_OFF.equals(action)) guard("écran éteint", N78Monitor.this::suspend);
+                    else if (Intent.ACTION_SCREEN_ON.equals(action)) guard("écran allumé", N78Monitor.this::resume);
+                }
+            };
+            IntentFilter filter = new IntentFilter(Intent.ACTION_SCREEN_OFF);
+            filter.addAction(Intent.ACTION_SCREEN_ON);
+            context.registerReceiver(screenReceiver, filter);
+            PowerManager pm = context.getSystemService(PowerManager.class);
+            if (pm != null && !pm.isInteractive()) suspend();
+        } catch (RuntimeException e) {
+            screenReceiver = null;     // sans récepteur : suivi permanent, comme avant
+            log("Pause écran éteint indisponible : " + e);
+        }
+    }
+
+    private void suspend() {
+        if (suspended) return;
+        suspended = true;
+        main.removeCallbacks(reevaluate);
+        unregister(pinned, radioCb);
+        unregister(pinned, pccCb);
+        radioCb = null;
+        pccCb = null;
+        state = "En pause (écran éteint)";
+    }
+
+    private void resume() {
+        if (!suspended) return;
+        suspended = false;
+        if (rebindOnResume || pinned == null) {
+            rebindOnResume = false;
+            sub = -1;
+            bind();
+            return;
+        }
+        subscribeRadio();   // l'état courant est livré immédiatement : l'icône reste juste, sans clignoter
+    }
+
+    private void subscribeRadio() {
+        radioCb = new RadioCb();
+        pinned.registerTelephonyCallback(context.getMainExecutor(), radioCb);
+        state = "Suivi actif";
+        try {
+            pccCb = new PccCb();
+            pinned.registerTelephonyCallback(context.getMainExecutor(), pccCb);
+        } catch (LinkageError | RuntimeException denied) {
+            pccCb = null;
+            state = "Suivi actif (PCC indisponible : " + denied.getClass().getSimpleName() + ")";
+        }
     }
 
     /** (Re)lie les callbacks à la SIM de données active — fonctionne en simple comme en double SIM. */
     private void bind() {
+        if (suspended) { rebindOnResume = true; return; }
         int id = SubscriptionManager.getActiveDataSubscriptionId();
         if (id < 0) {
             id = SubscriptionManager.getDefaultDataSubscriptionId();
@@ -137,16 +207,7 @@ public final class N78Monitor {
         unbind();
         sub = id;
         pinned = base.createForSubscriptionId(id);
-        radioCb = new RadioCb();
-        pinned.registerTelephonyCallback(context.getMainExecutor(), radioCb);
-        state = "Suivi actif";
-        try {
-            pccCb = new PccCb();
-            pinned.registerTelephonyCallback(context.getMainExecutor(), pccCb);
-        } catch (LinkageError | RuntimeException denied) {
-            pccCb = null;
-            state = "Suivi actif (PCC indisponible : " + denied.getClass().getSimpleName() + ")";
-        }
+        subscribeRadio();
         log("Suivi SIM data " + id + " · " + state);
         recompute("liaison");
     }
@@ -212,9 +273,11 @@ public final class N78Monitor {
                 if (configs != null) {
                     for (PhysicalChannelConfig c : configs) cells.add(flatten(c));
                 }
+                boolean unchanged = snap.pccKnown && sameCells(snap.cells, cells);
+                pccAt = SystemClock.elapsedRealtime();
+                if (unchanged) return;      // rien de nouveau : pas de recalcul
                 snap.cells = cells;
                 snap.pccKnown = true;
-                pccAt = SystemClock.elapsedRealtime();
                 recompute("PCC");
             });
         }
@@ -276,11 +339,28 @@ public final class N78Monitor {
             undecidedSince = 0;
             main.removeCallbacks(reevaluate);
         }
-        lastDecision = d.reason + " [" + cause + "]";
-        lastSnapshot = "RAT=" + snap.dataRat + " NR_STATE=" + snap.nrState
+        lastReason = d.reason;
+        lastCause = cause;
+        setMode(target);
+    }
+
+    private String decisionText() { return lastReason + " [" + lastCause + "]"; }
+
+    private String snapshotText() {
+        return "RAT=" + snap.dataRat + " NR_STATE=" + snap.nrState
                 + " affichage=" + snap.displayNetwork + "/" + snap.displayOverride
                 + " cellules=" + describeCells();
-        setMode(target);
+    }
+
+    private static boolean sameCells(List<LinkClassifier.Cell> a, List<LinkClassifier.Cell> b) {
+        if (a.size() != b.size()) return false;
+        for (int i = 0; i < a.size(); i++) {
+            LinkClassifier.Cell x = a.get(i), y = b.get(i);
+            if (x.rat != y.rat || x.role != y.role || x.band != y.band || x.channel != y.channel
+                    || x.pci != y.pci || x.bandwidthKhz != y.bandwidthKhz
+                    || x.freqRange != y.freqRange || x.freqKhz != y.freqKhz) return false;
+        }
+        return true;
     }
 
     private String describeCells() {
@@ -305,7 +385,7 @@ public final class N78Monitor {
                 try { ((N78Drawable) d).refresh(next); } catch (RuntimeException ignored) { }
             }
         }
-        if (diagnostics) log("Affichage : " + label(next) + " · " + lastDecision + " · " + lastSnapshot);
+        if (diagnostics) log("Affichage : " + label(next) + " · " + decisionText() + " · " + snapshotText());
     }
 
     static String label(int m) {
