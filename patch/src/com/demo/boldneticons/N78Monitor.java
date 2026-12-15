@@ -7,8 +7,10 @@ import android.content.IntentFilter;
 import android.graphics.drawable.Drawable;
 import android.os.Handler;
 import android.os.Looper;
+import android.os.PersistableBundle;
 import android.os.PowerManager;
 import android.os.SystemClock;
+import android.telephony.CarrierConfigManager;
 import android.telephony.NetworkRegistrationInfo;
 import android.telephony.PhysicalChannelConfig;
 import android.telephony.ServiceState;
@@ -22,6 +24,8 @@ import java.lang.reflect.Method;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.WeakHashMap;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
 
 /**
  * Remplace le N78Monitor d'origine (4.9.18).
@@ -36,6 +40,13 @@ public final class N78Monitor {
     private static final long UNDECIDED_HOLD_MS = 1500;
     private static final long REBIND_DELAY_MS = 5000;
     private static final int MAX_AUTO_REBINDS = 30;
+
+    /** Nom d'opérateur affiché dans la barre d'état / l'écran verrouillé tant que la 5G+ (SA) est active. */
+    private static final String SA_CARRIER_NAME = "Free 5G Standalone";
+    /** Stabilité exigée avant d'écrire le nom, pour ne pas recharger la config opérateur à chaque oscillation. */
+    private static final long LABEL_DELAY_MS = 1000;
+    private static final String KEY_NAME_OVERRIDE = "carrier_name_override_bool";
+    private static final String KEY_NAME_STRING = "carrier_name_string";
 
     private final Context context;
     private final boolean allowFree;   // conservé pour compatibilité (plus utilisé)
@@ -61,6 +72,18 @@ public final class N78Monitor {
     private boolean suspended = false;
     private boolean rebindOnResume = false;
     private BroadcastReceiver screenReceiver;
+
+    // Nom d'opérateur dynamique (CarrierConfigManager.overrideConfig, sans redémarrage de SystemUI)
+    private ExecutorService labelExec;
+    private CarrierConfigManager carrierConfigs;
+    private Method overrideConfig;
+    private volatile boolean labelDisabled = false;
+    private volatile String labelNote = "";
+    private volatile int labelAppliedSub = -1;
+    private volatile int labelApplied = -1;       // 1 = nom SA écrit, 0 = nom d'origine, -1 = inconnu
+    private boolean originalKnown = false;
+    private boolean originalOverride = false;
+    private String originalName = null;
 
     private volatile int mode = LinkClassifier.NORMAL;
     private volatile int painted = -1;
@@ -103,6 +126,8 @@ public final class N78Monitor {
         sb.append("\nDécision ").append(label(mode)).append(" · ").append(decisionText());
         sb.append("\nDernier dessin ").append(painted < 0 ? "non observé" : label(painted));
         sb.append("\n").append(snapshotText());
+        sb.append("\nNom opérateur : ").append(labelDisabled ? "indisponible (" + labelNote + ")"
+                : labelApplied == 1 ? SA_CARRIER_NAME : labelApplied == 0 ? "normal" : "pas encore appliqué");
         if (pccAt != 0) {
             sb.append("\nDernier PCC il y a ").append((SystemClock.elapsedRealtime() - pccAt) / 1000).append(" s");
         }
@@ -210,6 +235,7 @@ public final class N78Monitor {
         subscribeRadio();
         log("Suivi SIM data " + id + " · " + state);
         recompute("liaison");
+        scheduleLabel();
     }
 
     private void unbind() {
@@ -378,6 +404,7 @@ public final class N78Monitor {
     private void setMode(int next) {
         if (mode == next) return;
         mode = next;
+        scheduleLabel();
         ArrayList<Drawable> targets;
         synchronized (views) { targets = new ArrayList<>(views.keySet()); }
         for (Drawable d : targets) {
@@ -390,6 +417,97 @@ public final class N78Monitor {
 
     static String label(int m) {
         return m == LinkClassifier.ADVANCED ? "5G+ (n78 SA)" : m == LinkClassifier.EVOLUTION ? "5G E" : "normal";
+    }
+
+    // ------------------------------------------------------------------ nom d'opérateur en 5G+ (SA)
+
+    private final Runnable labelTask = () -> guard("nom opérateur", this::updateLabel);
+
+    private void scheduleLabel() {
+        if (labelDisabled) return;
+        main.removeCallbacks(labelTask);
+        main.postDelayed(labelTask, LABEL_DELAY_MS);
+    }
+
+    private void updateLabel() {
+        if (labelDisabled || suspended || sub < 0) return;
+        final int subId = sub;
+        final boolean sa = mode == LinkClassifier.ADVANCED;
+        if (labelAppliedSub == subId && labelApplied == (sa ? 1 : 0)) return;
+        if (labelExec == null) {
+            labelExec = Executors.newSingleThreadExecutor(r -> {
+                Thread t = new Thread(r, "SexyN78-label");
+                t.setDaemon(true);
+                return t;
+            });
+        }
+        labelExec.execute(() -> applyLabel(subId, sa));
+    }
+
+    /** Hors thread principal. N'écrit que les deux clés du nom ; ne touche jamais aux autres overrides (IMS, VoNR…). */
+    private void applyLabel(int subId, boolean sa) {
+        try {
+            if (labelDisabled) return;
+            if (carrierConfigs == null) carrierConfigs = context.getSystemService(CarrierConfigManager.class);
+            if (carrierConfigs == null) { disableLabel("CarrierConfigManager indisponible"); return; }
+            if (overrideConfig == null) {
+                overrideConfig = CarrierConfigManager.class.getMethod("overrideConfig", int.class, PersistableBundle.class);
+            }
+            // La SIM de données a changé alors que l'ancienne portait le nom SA : on la remet d'abord à l'état normal
+            if (labelAppliedSub >= 0 && labelAppliedSub != subId && labelApplied == 1) {
+                writeName(labelAppliedSub, originalKnown && originalOverride, originalKnown ? originalName : null);
+                labelApplied = 0;
+            }
+            PersistableBundle current = carrierConfigs.getConfigForSubId(subId);
+            boolean currentOverride = current != null && current.getBoolean(KEY_NAME_OVERRIDE, false);
+            String currentName = current == null ? null : current.getString(KEY_NAME_STRING);
+            boolean ours = currentOverride && SA_CARRIER_NAME.equals(currentName);
+            if (sa) {
+                if (!ours) {
+                    originalKnown = true;
+                    originalOverride = currentOverride;
+                    originalName = currentName;
+                    writeName(subId, true, SA_CARRIER_NAME);
+                }
+                labelApplied = 1;
+            } else {
+                if (ours) {
+                    // Restaure l'état d'avant, ou « pas d'override » si on ne le connaît plus (SystemUI redémarré entre-temps)
+                    writeName(subId, originalKnown && originalOverride, originalKnown ? originalName : null);
+                }
+                labelApplied = 0;
+            }
+            labelAppliedSub = subId;
+            labelNote = "";
+            if (diagnostics) log("Nom opérateur : " + (sa ? SA_CARRIER_NAME : "normal") + " (SIM " + subId + ")");
+        } catch (java.lang.reflect.InvocationTargetException e) {
+            Throwable cause = e.getCause() == null ? e : e.getCause();
+            if (cause instanceof SecurityException) {
+                disableLabel("permission refusée (MODIFY_PHONE_STATE) : " + cause.getMessage());
+            } else {
+                labelNote = "erreur " + cause.getClass().getSimpleName();
+                log("Nom opérateur : erreur " + cause);
+            }
+        } catch (NoSuchMethodException | SecurityException | IllegalAccessException e) {
+            disableLabel("API indisponible : " + e);
+        } catch (RuntimeException e) {
+            labelNote = "erreur " + e.getClass().getSimpleName();
+            log("Nom opérateur : erreur " + e);
+        }
+    }
+
+    private void writeName(int subId, boolean override, String name)
+            throws java.lang.reflect.InvocationTargetException, IllegalAccessException {
+        PersistableBundle values = new PersistableBundle();
+        values.putBoolean(KEY_NAME_OVERRIDE, override);
+        values.putString(KEY_NAME_STRING, name == null ? "" : name);
+        overrideConfig.invoke(carrierConfigs, subId, values);
+    }
+
+    private void disableLabel(String why) {
+        labelDisabled = true;
+        labelNote = why;
+        log("Nom opérateur désactivé : " + why);
     }
 
     // ------------------------------------------------------------------ robustesse
