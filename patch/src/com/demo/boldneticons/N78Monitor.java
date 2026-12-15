@@ -25,7 +25,9 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.WeakHashMap;
 import java.util.concurrent.ExecutorService;
-import java.util.concurrent.Executors;
+import java.util.concurrent.LinkedBlockingQueue;
+import java.util.concurrent.ThreadPoolExecutor;
+import java.util.concurrent.TimeUnit;
 
 /**
  * Remplace le N78Monitor d'origine (4.9.18).
@@ -45,6 +47,8 @@ public final class N78Monitor {
     private static final String SA_CARRIER_NAME = "Free 5G Standalone";
     /** Stabilité exigée avant d'écrire le nom, pour ne pas recharger la config opérateur à chaque oscillation. */
     private static final long LABEL_DELAY_MS = 1000;
+    /** Au plus une écriture de config opérateur toutes les 10 s (chaque écriture recharge la config télécom). */
+    private static final long LABEL_MIN_INTERVAL_MS = 10_000;
     private static final String KEY_NAME_OVERRIDE = "carrier_name_override_bool";
     private static final String KEY_NAME_STRING = "carrier_name_string";
 
@@ -80,6 +84,7 @@ public final class N78Monitor {
     private volatile boolean labelDisabled = false;
     private volatile String labelNote = "";
     private volatile int labelAppliedSub = -1;
+    private volatile long labelWroteAt = 0;
     private volatile int labelApplied = -1;       // 1 = nom SA écrit, 0 = nom d'origine, -1 = inconnu
     private boolean originalKnown = false;
     private boolean originalOverride = false;
@@ -275,7 +280,10 @@ public final class N78Monitor {
         @Override public void onServiceStateChanged(ServiceState serviceState) {
             guard("service", () -> {
                 if (radioCb != this) return;
+                boolean oldRegistered = snap.registered;
+                int oldRat = snap.dataRat, oldNr = snap.nrState;
                 readServiceState(serviceState);
+                if (snap.registered == oldRegistered && snap.dataRat == oldRat && snap.nrState == oldNr) return;
                 recompute("ServiceState");
             });
         }
@@ -283,8 +291,10 @@ public final class N78Monitor {
         @Override public void onDisplayInfoChanged(TelephonyDisplayInfo info) {
             guard("affichage", () -> {
                 if (radioCb != this) return;
-                snap.displayNetwork = info.getNetworkType();
-                snap.displayOverride = info.getOverrideNetworkType();
+                int network = info.getNetworkType(), override = info.getOverrideNetworkType();
+                if (network == snap.displayNetwork && override == snap.displayOverride) return;
+                snap.displayNetwork = network;
+                snap.displayOverride = override;
                 recompute("DisplayInfo");
             });
         }
@@ -434,8 +444,15 @@ public final class N78Monitor {
         final int subId = sub;
         final boolean sa = mode == LinkClassifier.ADVANCED;
         if (labelAppliedSub == subId && labelApplied == (sa ? 1 : 0)) return;
+        long wait = labelWroteAt + LABEL_MIN_INTERVAL_MS - SystemClock.elapsedRealtime();
+        if (wait > 0) {                       // écrit il y a peu : on regroupe les oscillations
+            main.removeCallbacks(labelTask);
+            main.postDelayed(labelTask, wait);
+            return;
+        }
         if (labelExec == null) {
-            labelExec = Executors.newSingleThreadExecutor(r -> {
+            // 0 thread au repos : le thread n'existe que le temps d'une écriture
+            labelExec = new ThreadPoolExecutor(0, 1, 5, TimeUnit.SECONDS, new LinkedBlockingQueue<>(), r -> {
                 Thread t = new Thread(r, "SexyN78-label");
                 t.setDaemon(true);
                 return t;
@@ -502,6 +519,7 @@ public final class N78Monitor {
         values.putBoolean(KEY_NAME_OVERRIDE, override);
         values.putString(KEY_NAME_STRING, name == null ? "" : name);
         overrideConfig.invoke(carrierConfigs, subId, values);
+        labelWroteAt = SystemClock.elapsedRealtime();
     }
 
     private void disableLabel(String why) {
@@ -567,10 +585,16 @@ public final class N78Monitor {
         catch (ReflectiveOperationException | RuntimeException e) { return -1; }
     }
 
+    private static volatile Method bridgeLog;
+
     static void log(String message) {
         try {
-            Class<?> bridge = Class.forName("de.robv.android.xposed.XposedBridge");
-            bridge.getMethod("log", String.class).invoke(null, TAG + message);
+            Method m = bridgeLog;
+            if (m == null) {
+                m = Class.forName("de.robv.android.xposed.XposedBridge").getMethod("log", String.class);
+                bridgeLog = m;
+            }
+            m.invoke(null, TAG + message);
         } catch (Throwable t) {
             Log.i("SexyN78", message);
         }
