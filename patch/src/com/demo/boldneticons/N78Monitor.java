@@ -46,9 +46,9 @@ public final class N78Monitor {
     private static final int MAX_AUTO_REBINDS = 30;
 
     /** Nom d'opérateur affiché dans la barre d'état / l'écran verrouillé tant que la 5G+ (SA) est active. */
-    private static final String SA_CARRIER_NAME = "Free Réseau 5G SA";
+    private static final String SA_CARRIER_NAME = "Free 5G+";
     /** Anciens textes déjà écrits par une version précédente : reconnus pour être remplacés puis restaurés proprement. */
-    private static final String LEGACY_SA_NAME = "Free 5G Standalone";
+    private static final String[] LEGACY_SA_NAMES = { "Free 5G Standalone", "Free Réseau 5G SA" };
     /** Stabilité exigée avant d'écrire le nom, pour ne pas recharger la config opérateur à chaque oscillation. */
     private static final long LABEL_DELAY_MS = 1000;
     /** Au plus une écriture de config opérateur toutes les 10 s (chaque écriture recharge la config télécom). */
@@ -551,7 +551,7 @@ public final class N78Monitor {
             boolean currentOverride = current != null && current.getBoolean(KEY_NAME_OVERRIDE, false);
             String currentName = current == null ? null : current.getString(KEY_NAME_STRING);
             boolean ours = currentOverride && SA_CARRIER_NAME.equals(currentName);
-            boolean legacy = currentOverride && LEGACY_SA_NAME.equals(currentName);
+            boolean legacy = currentOverride && java.util.Arrays.asList(LEGACY_SA_NAMES).contains(currentName);
             if (sa) {
                 if (!ours) {
                     if (!legacy) {            // l'ancien texte SA n'est pas un état d'origine à restaurer
