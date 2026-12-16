@@ -56,6 +56,7 @@ final class LinkClassifier {
         int displayNetwork = -1;   // TelephonyDisplayInfo.getNetworkType
         int displayOverride = -1;  // TelephonyDisplayInfo.getOverrideNetworkType
         boolean pccKnown = false;  // au moins un callback PCC reçu
+        boolean idN78 = false;     // bande n78 lue dans l'identité de cellule du ServiceState (indépendant du PCC)
         List<Cell> cells = new ArrayList<>();
     }
 
@@ -113,11 +114,13 @@ final class LinkClassifier {
 
         // ---- 5G SA ----
         if (sa && !lteAnchor) {
-            if (nr.isEmpty()) {
-                return new Decision(UNDECIDED, "SA : PCC NR pas encore reçu");
-            }
             for (Cell c : nr) {
                 if (isN78(c)) return new Decision(ADVANCED, "SA sur n78");
+            }
+            // L'identité de cellule du ServiceState donne la bande même si le PCC est absent ou en retard
+            if (s.idN78) return new Decision(ADVANCED, "SA sur n78 (identité de cellule)");
+            if (nr.isEmpty()) {
+                return new Decision(UNDECIDED, "SA : PCC NR pas encore reçu");
             }
             return new Decision(NORMAL, "SA hors n78");
         }

@@ -11,6 +11,8 @@ import android.os.PersistableBundle;
 import android.os.PowerManager;
 import android.os.SystemClock;
 import android.telephony.CarrierConfigManager;
+import android.telephony.CellIdentity;
+import android.telephony.CellIdentityNr;
 import android.telephony.NetworkRegistrationInfo;
 import android.telephony.PhysicalChannelConfig;
 import android.telephony.ServiceState;
@@ -73,7 +75,7 @@ public final class N78Monitor {
     private int errors = 0;
     private boolean started = false;
     // Économie d'énergie : callbacks radio coupés écran éteint, rétablis à l'allumage
-    private boolean suspended = false;
+    private volatile boolean suspended = false;
     private boolean rebindOnResume = false;
     private BroadcastReceiver screenReceiver;
 
@@ -108,7 +110,19 @@ public final class N78Monitor {
 
     // ------------------------------------------------------------------ API utilisée par Hook / N78Drawable / RadioReport
 
-    int currentMode() { return mode; }
+    int currentMode() {
+        // Si on nous interroge pendant la pause, c'est que l'écran est allumé : filet de sécurité si l'événement a été manqué
+        if (suspended && !main.hasCallbacks(wakeCheck)) main.post(wakeCheck);
+        return mode;
+    }
+
+    private final Runnable wakeCheck = () -> guard("réveil", this::wakeIfInteractive);
+
+    private void wakeIfInteractive() {
+        if (!suspended) return;
+        PowerManager pm = context.getSystemService(PowerManager.class);
+        if (pm != null && pm.isInteractive()) resume();
+    }
 
     void painted(int actual) { painted = actual; }
 
@@ -171,11 +185,14 @@ public final class N78Monitor {
                 @Override public void onReceive(Context c, Intent intent) {
                     String action = intent == null ? null : intent.getAction();
                     if (Intent.ACTION_SCREEN_OFF.equals(action)) guard("écran éteint", N78Monitor.this::suspend);
-                    else if (Intent.ACTION_SCREEN_ON.equals(action)) guard("écran allumé", N78Monitor.this::resume);
+                    else if (Intent.ACTION_SCREEN_ON.equals(action) || Intent.ACTION_USER_PRESENT.equals(action)) {
+                        guard("écran allumé", N78Monitor.this::resume);
+                    }
                 }
             };
             IntentFilter filter = new IntentFilter(Intent.ACTION_SCREEN_OFF);
             filter.addAction(Intent.ACTION_SCREEN_ON);
+            filter.addAction(Intent.ACTION_USER_PRESENT);
             context.registerReceiver(screenReceiver, filter);
             PowerManager pm = context.getSystemService(PowerManager.class);
             if (pm != null && !pm.isInteractive()) suspend();
@@ -189,6 +206,8 @@ public final class N78Monitor {
         if (suspended) return;
         suspended = true;
         main.removeCallbacks(reevaluate);
+        main.removeCallbacks(retry);
+        main.removeCallbacks(watchdog);
         unregister(pinned, radioCb);
         unregister(pinned, pccCb);
         radioCb = null;
@@ -203,9 +222,13 @@ public final class N78Monitor {
             rebindOnResume = false;
             sub = -1;
             bind();
-            return;
+        } else {
+            subscribeRadio();   // l'état courant est livré immédiatement
+            pullState();
+            recompute("réveil");  // recalcul forcé : jamais d'état périmé après la pause
         }
-        subscribeRadio();   // l'état courant est livré immédiatement : l'icône reste juste, sans clignoter
+        scheduleLabel();
+        main.postDelayed(retry, 2000);   // second contrôle après la livraison des callbacks
     }
 
     private void subscribeRadio() {
@@ -218,6 +241,53 @@ public final class N78Monitor {
         } catch (LinkageError | RuntimeException denied) {
             pccCb = null;
             state = "Suivi actif (PCC indisponible : " + denied.getClass().getSimpleName() + ")";
+        }
+        scheduleWatchdog();
+    }
+
+    // ------------------------------------------------------------------ fiabilité : relecture et veille
+
+    private static final long WATCHDOG_MS = 45_000;
+    private long retryDelay = 3_000;
+
+    /** Nouvel essai tant que l'état reste indécis, et second contrôle après un réveil. */
+    private final Runnable retry = () -> guard("nouvel essai", () -> {
+        if (suspended) return;
+        pullState();
+        recompute("nouvel essai");
+    });
+
+    /** Filet de sécurité écran allumé : relit le ServiceState et réabonne le PCC (livraison immédiate de l'état courant). */
+    private final Runnable watchdog = () -> guard("veille", () -> {
+        if (suspended || pinned == null) return;
+        pullState();
+        resubscribePcc();
+        recompute("veille");
+        scheduleWatchdog();
+    });
+
+    private void scheduleWatchdog() {
+        main.removeCallbacks(watchdog);
+        if (!suspended) main.postDelayed(watchdog, WATCHDOG_MS);
+    }
+
+    /** Lecture directe du ServiceState courant (sans attendre un callback). */
+    private void pullState() {
+        try {
+            if (pinned == null) return;
+            ServiceState ss = pinned.getServiceState();
+            if (ss != null) readServiceState(ss);
+        } catch (RuntimeException ignored) { }
+    }
+
+    private void resubscribePcc() {
+        if (pinned == null || suspended) return;
+        unregister(pinned, pccCb);
+        try {
+            pccCb = new PccCb();
+            pinned.registerTelephonyCallback(context.getMainExecutor(), pccCb);
+        } catch (LinkageError | RuntimeException denied) {
+            pccCb = null;
         }
     }
 
@@ -244,6 +314,8 @@ public final class N78Monitor {
     }
 
     private void unbind() {
+        main.removeCallbacks(watchdog);
+        main.removeCallbacks(retry);
         unregister(pinned, radioCb);
         unregister(pinned, pccCb);
         radioCb = null;
@@ -280,10 +352,7 @@ public final class N78Monitor {
         @Override public void onServiceStateChanged(ServiceState serviceState) {
             guard("service", () -> {
                 if (radioCb != this) return;
-                boolean oldRegistered = snap.registered;
-                int oldRat = snap.dataRat, oldNr = snap.nrState;
                 readServiceState(serviceState);
-                if (snap.registered == oldRegistered && snap.dataRat == oldRat && snap.nrState == oldNr) return;
                 recompute("ServiceState");
             });
         }
@@ -291,10 +360,8 @@ public final class N78Monitor {
         @Override public void onDisplayInfoChanged(TelephonyDisplayInfo info) {
             guard("affichage", () -> {
                 if (radioCb != this) return;
-                int network = info.getNetworkType(), override = info.getOverrideNetworkType();
-                if (network == snap.displayNetwork && override == snap.displayOverride) return;
-                snap.displayNetwork = network;
-                snap.displayOverride = override;
+                snap.displayNetwork = info.getNetworkType();
+                snap.displayOverride = info.getOverrideNetworkType();
                 recompute("DisplayInfo");
             });
         }
@@ -309,9 +376,7 @@ public final class N78Monitor {
                 if (configs != null) {
                     for (PhysicalChannelConfig c : configs) cells.add(flatten(c));
                 }
-                boolean unchanged = snap.pccKnown && sameCells(snap.cells, cells);
                 pccAt = SystemClock.elapsedRealtime();
-                if (unchanged) return;      // rien de nouveau : pas de recalcul
                 snap.cells = cells;
                 snap.pccKnown = true;
                 recompute("PCC");
@@ -323,6 +388,7 @@ public final class N78Monitor {
         int rat = -1;
         int nr = -1;
         boolean registered = false;
+        boolean idKnown = false, idN78 = false;
         List<NetworkRegistrationInfo> list = ss.getNetworkRegistrationInfoList();
         if (list != null) {
             for (NetworkRegistrationInfo nri : list) {
@@ -332,12 +398,23 @@ public final class N78Monitor {
                     registered = true;
                     rat = nri.getAccessNetworkTechnology();
                     nr = readInt(registrationNrState, nri);
+                    CellIdentity ci = nri.getCellIdentity();
+                    if (ci instanceof CellIdentityNr) {
+                        CellIdentityNr id = (CellIdentityNr) ci;
+                        idKnown = true;
+                        int[] bands = id.getBands();
+                        if (bands != null) for (int b : bands) if (b == 78) idN78 = true;
+                        int arfcn = id.getNrarfcn();
+                        if (arfcn >= 620000 && arfcn <= 653333) idN78 = true;
+                    }
                 }
             }
         }
         snap.registered = registered;
         snap.dataRat = registered ? rat : -1;
         snap.nrState = registered ? nr : -1;
+        if (!registered || rat != LinkClassifier.RAT_NR) snap.idN78 = false;
+        else if (idKnown) snap.idN78 = idN78;      // identité masquée : on garde la dernière valeur connue
     }
 
     private LinkClassifier.Cell flatten(PhysicalChannelConfig c) {
@@ -361,19 +438,23 @@ public final class N78Monitor {
     private void recompute(String cause) {
         LinkClassifier.Decision d = LinkClassifier.decide(snap);
         int target = d.mode;
+        main.removeCallbacks(reevaluate);
+        main.removeCallbacks(retry);
         if (d.mode == LinkClassifier.UNDECIDED) {
             long now = SystemClock.elapsedRealtime();
             if (undecidedSince == 0) undecidedSince = now;
             if (now - undecidedSince < UNDECIDED_HOLD_MS) {
                 target = mode;                         // on garde l'icône en cours pendant la transition
-                main.removeCallbacks(reevaluate);
                 main.postDelayed(reevaluate, UNDECIDED_HOLD_MS - (now - undecidedSince) + 50);
             } else {
                 target = LinkClassifier.NORMAL;
+                // Jamais bloqué : on relit l'état et on réessaie (3 s, 6 s, 12 s… plafonné à 60 s)
+                if (!suspended) main.postDelayed(retry, retryDelay);
+                retryDelay = Math.min(retryDelay * 2, 60_000);
             }
         } else {
             undecidedSince = 0;
-            main.removeCallbacks(reevaluate);
+            retryDelay = 3_000;
         }
         lastReason = d.reason;
         lastCause = cause;
@@ -385,18 +466,7 @@ public final class N78Monitor {
     private String snapshotText() {
         return "RAT=" + snap.dataRat + " NR_STATE=" + snap.nrState
                 + " affichage=" + snap.displayNetwork + "/" + snap.displayOverride
-                + " cellules=" + describeCells();
-    }
-
-    private static boolean sameCells(List<LinkClassifier.Cell> a, List<LinkClassifier.Cell> b) {
-        if (a.size() != b.size()) return false;
-        for (int i = 0; i < a.size(); i++) {
-            LinkClassifier.Cell x = a.get(i), y = b.get(i);
-            if (x.rat != y.rat || x.role != y.role || x.band != y.band || x.channel != y.channel
-                    || x.pci != y.pci || x.bandwidthKhz != y.bandwidthKhz
-                    || x.freqRange != y.freqRange || x.freqKhz != y.freqKhz) return false;
-        }
-        return true;
+                + " id78=" + snap.idN78 + " cellules=" + describeCells();
     }
 
     private String describeCells() {
@@ -504,12 +574,14 @@ public final class N78Monitor {
             } else {
                 labelNote = "erreur " + cause.getClass().getSimpleName();
                 log("Nom opérateur : erreur " + cause);
+                main.postDelayed(labelTask, 30_000);
             }
         } catch (NoSuchMethodException | SecurityException | IllegalAccessException e) {
             disableLabel("API indisponible : " + e);
         } catch (RuntimeException e) {
             labelNote = "erreur " + e.getClass().getSimpleName();
             log("Nom opérateur : erreur " + e);
+            main.postDelayed(labelTask, 30_000);
         }
     }
 

@@ -75,6 +75,18 @@ public class LinkClassifierTest {
         s = snap(13); s.pccKnown = true; s.displayOverride = 1; s.cells.add(lte(1, 1650, 10));
         check("DisplayInfo dit CA mais PCC dit 1 seule bande -> normal", 0, s);
 
+                s = snap(20); s.pccKnown = false; s.idN78 = true;
+        check("SA sans PCC mais identité n78 -> 5G+", 1, s);
+
+        s = snap(20); s.cells.add(nr(1, 28, 155000, 10000, 1)); s.idN78 = true;
+        check("SA : PCC n28 mais identité n78 -> 5G+", 1, s);
+
+        s = snap(20); s.pccKnown = false;
+        check("SA sans aucune info de bande -> indécis", -1, s);
+
+        s = snap(20); s.cells.add(nr(1, 28, 155000, 10000, 1));
+        check("SA n28 seul -> normal", 0, s);
+
         if (fails > 0) { System.out.println(fails + " test(s) en échec"); System.exit(1); }
         System.out.println("Tous les tests passent");
     }
