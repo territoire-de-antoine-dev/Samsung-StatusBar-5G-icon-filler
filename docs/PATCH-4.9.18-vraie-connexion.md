@@ -48,9 +48,9 @@ Le patch est **injecté en tête** de l'APK : ART prend la première définition
 ## Diagnostic
 Active `radioDiagnostics` et filtre les logs LSPosed sur `[SexyN78]` : chaque changement affiche décision, RAT, NR_STATE, DisplayInfo et la liste des porteuses (rôle, bande, canal, largeur).
 
-## Nom d'opérateur « Free 5G Standalone » (5G+ SA)
+## Nom d'opérateur « Free Réseau 5G SA » (5G+ SA)
 
-Quand l'icône passe en 5G+ (SA sur n78), le module écrit `carrier_name_override_bool=true` et `carrier_name_string="Free 5G Standalone"` via `CarrierConfigManager.overrideConfig` (même mécanisme que Pixel IMS Settings, sans redémarrer SystemUI). Dès qu'on quitte la SA, l'état d'origine de ces deux clés est restauré. Les autres overrides (IMS, VoNR…) ne sont jamais touchés.
+Quand l'icône passe en 5G+ (SA sur n78), le module écrit `carrier_name_override_bool=true` et `carrier_name_string="Free Réseau 5G SA"` via `CarrierConfigManager.overrideConfig` (même mécanisme que Pixel IMS Settings, sans redémarrer SystemUI). Dès qu'on quitte la SA, l'état d'origine de ces deux clés est restauré. Les autres overrides (IMS, VoNR…) ne sont jamais touchés.
 
 - Écriture après 1 s de stabilité, uniquement si l'état change.
 - Si SystemUI redémarre pendant que le nom SA est actif, il est nettoyé au premier calcul.
