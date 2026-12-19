@@ -10,6 +10,12 @@ public class LinkClassifierTest {
         System.out.println((ok ? "OK   " : "FAIL ") + name + " -> " + d.mode + " (" + d.reason + ")");
         if (!ok) fails++;
     }
+    static void checkLabel(String name, int expected, Snapshot s) {
+        Decision d = LinkClassifier.decide(s);
+        boolean ok = d.label == expected;
+        System.out.println((ok ? "OK   " : "FAIL ") + name + " -> " + d.label);
+        if (!ok) fails++;
+    }
     static Cell lte(int role, int ch, int pci) { return new Cell(13, role, 3, ch, pci, 20000, 2, -1); }
     static Cell nr(int role, int band, int ch, int bw, int range) { return new Cell(20, role, band, ch, 1, bw, range, -1); }
     static Snapshot snap(int rat) { Snapshot s = new Snapshot(); s.dataRat = rat; s.pccKnown = true; return s; }
@@ -19,10 +25,10 @@ public class LinkClassifierTest {
         check("LTE 1 bande", 0, s);
 
         s = snap(13); s.cells.add(lte(1, 1650, 10)); s.cells.add(lte(2, 6400, 11));
-        check("LTE CA 2 bandes", 2, s);
+        check("LTE CA 2 bandes -> 4G+ (icône normale)", 0, s); checkLabel("  nom 4Ge", LinkClassifier.LABEL_LTE_CA, s);
 
         s = snap(19); s.cells.add(lte(1, 1650, 10)); s.cells.add(lte(2, 3050, 12)); s.cells.add(lte(2, 6400, 11));
-        check("LTE CA 3 bandes", 2, s);
+        check("LTE CA 3 bandes -> 5G E", 2, s); checkLabel("  nom 4Ge", LinkClassifier.LABEL_LTE_CA, s);
 
         s = snap(13); s.cells.add(lte(1, 1650, 10)); s.cells.add(lte(2, 1650, 10));
         check("doublon UL/DL même cellule", 0, s);
@@ -31,19 +37,19 @@ public class LinkClassifierTest {
         check("LTE + NSA n28", 2, s);
 
         s = snap(13); s.cells.add(lte(1, 1650, 10)); s.cells.add(nr(2, 1, 428000, 20000, 2));
-        check("LTE + NSA n1 (PCC seul)", 2, s);
+        check("LTE + NSA n1 (PCC seul) -> 5G normale", 0, s);
 
         s = snap(13); s.nrState = 3; s.cells.add(lte(1, 1650, 10)); s.cells.add(nr(2, 78, 640000, 90000, 2));
-        check("LTE + NSA n78 -> 5Ge (pas 5G+)", 2, s);
+        check("LTE + NSA n78 -> 5G normale", 0, s); checkLabel("  pas de nom", 0, s);
 
         s = snap(13); s.displayOverride = 3; s.pccKnown = false;
-        check("NSA via TelephonyDisplayInfo seul", 2, s);
+        check("NSA via DisplayInfo seul (bande inconnue) -> indécis", -1, s);
 
         s = snap(13); s.nrState = 0; s.cells.add(lte(1, 1650, 10)); s.cells.add(nr(2, 78, 640000, 90000, 2));
         check("PCC NR périmé, nrState=NONE", 0, s);
 
         s = snap(20); s.cells.add(nr(1, 78, 640000, 90000, 2));
-        check("SA n78", 1, s);
+        check("SA n78", 1, s); checkLabel("  nom 5G+", LinkClassifier.LABEL_SA, s);
 
         s = snap(20); s.cells.add(nr(1, 28, 155000, 10000, 1));
         check("SA n28", 0, s);
@@ -70,12 +76,12 @@ public class LinkClassifierTest {
         check("hors service", 0, s);
 
         s = snap(13); s.pccKnown = false; s.displayOverride = 1;
-        check("CA via DisplayInfo (PCC jamais reçu)", 2, s);
+        check("CA via DisplayInfo (PCC jamais reçu) -> 4G+", 0, s); checkLabel("  nom 4Ge", LinkClassifier.LABEL_LTE_CA, s);
 
         s = snap(13); s.pccKnown = true; s.displayOverride = 1; s.cells.add(lte(1, 1650, 10));
         check("DisplayInfo dit CA mais PCC dit 1 seule bande -> normal", 0, s);
 
-                s = snap(20); s.pccKnown = false; s.idN78 = true;
+        s = snap(20); s.pccKnown = false; s.idN78 = true;
         check("SA sans PCC mais identité n78 -> 5G+", 1, s);
 
         s = snap(20); s.cells.add(nr(1, 28, 155000, 10000, 1)); s.idN78 = true;
@@ -86,6 +92,20 @@ public class LinkClassifierTest {
 
         s = snap(20); s.cells.add(nr(1, 28, 155000, 10000, 1));
         check("SA n28 seul -> normal", 0, s);
+
+        s = snap(13); s.nrState = 3; s.cells.add(lte(1, 1650, 10)); s.cells.add(lte(2, 6400, 11));
+        s.cells.add(nr(2, 28, 155000, 10000, 1));
+        check("2 LTE + NSA n28 -> 5G E", 2, s); checkLabel("  pas de nom 4Ge avec NR", 0, s);
+
+        s = snap(13); s.nrState = 3; s.cells.add(lte(1, 1650, 10)); s.cells.add(nr(2, 28, 155000, 10000, 1)); s.cells.add(nr(2, 78, 640000, 90000, 2));
+        check("LTE + NSA n28 + n78 -> 5G normale (n78 prioritaire)", 0, s);
+
+        s = snap(13); s.nrState = 3; s.cells.add(lte(1, 1650, 10));
+        check("NSA sans PCC NR -> indécis", -1, s);
+
+        s = snap(13); s.cells.add(lte(1, 1650, 10)); s.cells.add(lte(2, 6400, 11)); s.cells.add(lte(2, 3050, 12));
+        s.cells.add(nr(2, 78, 640000, 90000, 2)); s.nrState = 3;
+        check("3 LTE + NSA n78 -> 5G normale", 0, s);
 
         if (fails > 0) { System.out.println(fails + " test(s) en échec"); System.exit(1); }
         System.out.println("Tous les tests passent");

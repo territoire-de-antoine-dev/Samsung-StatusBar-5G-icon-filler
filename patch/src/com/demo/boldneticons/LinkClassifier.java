@@ -10,15 +10,20 @@ import java.util.Set;
  * d'un instantané de l'état radio. Testable sur PC (voir patch/test).
  *
  * Règles voulues :
- *  - EVOLUTION (5G E) : >= 2 porteuses LTE agrégées, OU LTE + 5G NSA (n'importe quelle bande NR)
- *  - ADVANCED (5G+ / UC / UW) : 5G SA connecté sur n78
- *  - NORMAL : tout le reste
+ *  - ADVANCED (5G+) : 5G SA connecté sur n78 (nom « Free 5G+ »)
+ *  - EVOLUTION (5G E) : LTE + 5G NSA sur n28, OU >= 3 porteuses LTE agrégées
+ *  - NORMAL : tout le reste, dont LTE + 5G NSA n78 (5G normale) et 2 porteuses LTE (4G+)
+ *  - Nom « Free 4Ge » : >= 2 porteuses LTE agrégées sans 5G NR
  */
 final class LinkClassifier {
     static final int UNDECIDED = -1;
     static final int NORMAL = 0;
     static final int ADVANCED = 1;
     static final int EVOLUTION = 2;
+
+    static final int LABEL_NONE = 0;
+    static final int LABEL_SA = 1;        // « Free 5G+ »
+    static final int LABEL_LTE_CA = 2;    // « Free 4Ge »
 
     static final int RAT_LTE = 13;
     static final int RAT_LTE_CA = 19;
@@ -63,10 +68,19 @@ final class LinkClassifier {
     static final class Decision {
         final int mode;
         final String reason;
-        Decision(int mode, String reason) { this.mode = mode; this.reason = reason; }
+        final int label;   // nom d'opérateur à afficher : LABEL_NONE / LABEL_SA / LABEL_LTE_CA
+        Decision(int mode, String reason) { this(mode, reason, LABEL_NONE); }
+        Decision(int mode, String reason, int label) { this.mode = mode; this.reason = reason; this.label = label; }
     }
 
     static boolean isLte(int rat) { return rat == RAT_LTE || rat == RAT_LTE_CA; }
+
+    static boolean isN28(Cell c) {
+        if (c.rat != RAT_NR) return false;
+        if (c.band == 28) return true;
+        if (c.channel >= 151600 && c.channel <= 160600) return true;          // NR-ARFCN n28
+        return c.freqKhz >= 758000 && c.freqKhz <= 803000;
+    }
 
     static boolean isN78(Cell c) {
         if (c.rat != RAT_NR) return false;
@@ -115,10 +129,10 @@ final class LinkClassifier {
         // ---- 5G SA ----
         if (sa && !lteAnchor) {
             for (Cell c : nr) {
-                if (isN78(c)) return new Decision(ADVANCED, "SA sur n78");
+                if (isN78(c)) return new Decision(ADVANCED, "SA sur n78", LABEL_SA);
             }
             // L'identité de cellule du ServiceState donne la bande même si le PCC est absent ou en retard
-            if (s.idN78) return new Decision(ADVANCED, "SA sur n78 (identité de cellule)");
+            if (s.idN78) return new Decision(ADVANCED, "SA sur n78 (identité de cellule)", LABEL_SA);
             if (nr.isEmpty()) {
                 return new Decision(UNDECIDED, "SA : PCC NR pas encore reçu");
             }
@@ -132,14 +146,25 @@ final class LinkClassifier {
             boolean pccNsa = !nr.isEmpty() && (s.nrState < 0 || s.nrState == 3);
             boolean serviceNsa = s.nrState == 3;
             if (displayNsa || serviceNsa || pccNsa) {
-                return new Decision(EVOLUTION, "LTE + 5G NSA");
+                boolean n78 = false, n28 = false;
+                for (Cell c : nr) {
+                    if (isN78(c)) n78 = true;
+                    else if (isN28(c)) n28 = true;
+                }
+                if (n78) return new Decision(NORMAL, "LTE + NSA n78 (5G normale)");
+                if (n28) return new Decision(EVOLUTION, "LTE + NSA n28 (5G E)");
+                if (nr.isEmpty()) return new Decision(UNDECIDED, "NSA : PCC NR pas encore reçu");
+                return new Decision(NORMAL, "LTE + NSA hors n78/n28 (5G normale)");
             }
             int carriers = distinctCount(lte);
-            if (carriers >= 2) {
-                return new Decision(EVOLUTION, "LTE agrégée x" + carriers);
+            if (carriers >= 3) {
+                return new Decision(EVOLUTION, "LTE agrégée x" + carriers + " (5G E)", LABEL_LTE_CA);
+            }
+            if (carriers == 2) {
+                return new Decision(NORMAL, "LTE agrégée x2 (4G+)", LABEL_LTE_CA);
             }
             if (!s.pccKnown && (s.displayOverride == OVR_LTE_CA || s.displayOverride == OVR_LTE_ADV_PRO)) {
-                return new Decision(EVOLUTION, "LTE CA (indice d'affichage, PCC absent)");
+                return new Decision(NORMAL, "LTE CA (indice d'affichage, PCC absent) (4G+)", LABEL_LTE_CA);
             }
             return new Decision(NORMAL, "LTE simple");
         }

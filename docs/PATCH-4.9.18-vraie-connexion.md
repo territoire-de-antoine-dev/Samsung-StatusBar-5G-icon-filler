@@ -5,8 +5,10 @@ reflète la connexion réelle, de façon fiable et instantanée.
 
 | Situation réelle | Icône affichée |
 |---|---|
-| ≥ 2 porteuses LTE agrégées | **5G E** |
-| LTE + 5G NSA (n28, n1, n78… n'importe quelle bande NR) | **5G E** |
+| 2 porteuses LTE agrégées (sans NR) | **4G+** (icône normale) · nom « Free 4Ge » |
+| ≥ 3 porteuses LTE agrégées (sans NR) | **5G E** · nom « Free 4Ge » |
+| LTE + 5G NSA sur n28 | **5G E** |
+| LTE + 5G NSA sur n78 (ou autre bande, n78 prioritaire) | **5G normale** |
 | 5G **SA** sur **n78** | **5G+ / UC / UW** (artwork « avancée » choisi dans l'app) |
 | 5G SA hors n78, LTE simple, autre | icône normale |
 

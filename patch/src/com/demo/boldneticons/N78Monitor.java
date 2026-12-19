@@ -47,6 +47,8 @@ public final class N78Monitor {
 
     /** Nom d'opérateur affiché dans la barre d'état / l'écran verrouillé tant que la 5G+ (SA) est active. */
     private static final String SA_CARRIER_NAME = "Free 5G+";
+    /** Nom affiché en agrégation LTE (2 porteuses ou plus, sans 5G). */
+    private static final String LTE_CA_CARRIER_NAME = "Free 4Ge";
     /** Anciens textes déjà écrits par une version précédente : reconnus pour être remplacés puis restaurés proprement. */
     private static final String[] LEGACY_SA_NAMES = { "Free 5G Standalone", "Free Réseau 5G SA" };
     /** Stabilité exigée avant d'écrire le nom, pour ne pas recharger la config opérateur à chaque oscillation. */
@@ -89,7 +91,8 @@ public final class N78Monitor {
     private volatile String labelNote = "";
     private volatile int labelAppliedSub = -1;
     private volatile long labelWroteAt = 0;
-    private volatile int labelApplied = -1;       // 1 = nom SA écrit, 0 = nom d'origine, -1 = inconnu
+    private volatile int labelApplied = -1;       // 0 = nom d'origine, 1 = nom SA, 2 = nom 4Ge, -1 = inconnu
+    private volatile int labelKind = 0;           // nom voulu par la dernière décision
     private boolean originalKnown = false;
     private boolean originalOverride = false;
     private String originalName = null;
@@ -148,7 +151,8 @@ public final class N78Monitor {
         sb.append("\nDernier dessin ").append(painted < 0 ? "non observé" : label(painted));
         sb.append("\n").append(snapshotText());
         sb.append("\nNom opérateur : ").append(labelDisabled ? "indisponible (" + labelNote + ")"
-                : labelApplied == 1 ? SA_CARRIER_NAME : labelApplied == 0 ? "normal" : "pas encore appliqué");
+                : labelApplied == 1 ? SA_CARRIER_NAME : labelApplied == 2 ? LTE_CA_CARRIER_NAME
+                : labelApplied == 0 ? "normal" : "pas encore appliqué");
         if (pccAt != 0) {
             sb.append("\nDernier PCC il y a ").append((SystemClock.elapsedRealtime() - pccAt) / 1000).append(" s");
         }
@@ -460,6 +464,13 @@ public final class N78Monitor {
         }
         lastReason = d.reason;
         lastCause = cause;
+        int kind;
+        if (d.mode == LinkClassifier.UNDECIDED) kind = target == mode ? labelKind : LinkClassifier.LABEL_NONE;
+        else kind = d.label;
+        if (kind != labelKind) {
+            labelKind = kind;
+            scheduleLabel();
+        }
         setMode(target);
     }
 
@@ -514,8 +525,8 @@ public final class N78Monitor {
     private void updateLabel() {
         if (labelDisabled || suspended || sub < 0) return;
         final int subId = sub;
-        final boolean sa = mode == LinkClassifier.ADVANCED;
-        if (labelAppliedSub == subId && labelApplied == (sa ? 1 : 0)) return;
+        final int kind = labelKind;
+        if (labelAppliedSub == subId && labelApplied == kind) return;
         long wait = labelWroteAt + LABEL_MIN_INTERVAL_MS - SystemClock.elapsedRealtime();
         if (wait > 0) {                       // écrit il y a peu : on regroupe les oscillations
             main.removeCallbacks(labelTask);
@@ -530,11 +541,16 @@ public final class N78Monitor {
                 return t;
             });
         }
-        labelExec.execute(() -> applyLabel(subId, sa));
+        labelExec.execute(() -> applyLabel(subId, kind));
+    }
+
+    private static boolean isOurName(String name) {
+        if (SA_CARRIER_NAME.equals(name) || LTE_CA_CARRIER_NAME.equals(name)) return true;
+        return name != null && java.util.Arrays.asList(LEGACY_SA_NAMES).contains(name);
     }
 
     /** Hors thread principal. N'écrit que les deux clés du nom ; ne touche jamais aux autres overrides (IMS, VoNR…). */
-    private void applyLabel(int subId, boolean sa) {
+    private void applyLabel(int subId, int kind) {
         try {
             if (labelDisabled) return;
             if (carrierConfigs == null) carrierConfigs = context.getSystemService(CarrierConfigManager.class);
@@ -542,36 +558,34 @@ public final class N78Monitor {
             if (overrideConfig == null) {
                 overrideConfig = CarrierConfigManager.class.getMethod("overrideConfig", int.class, PersistableBundle.class);
             }
-            // La SIM de données a changé alors que l'ancienne portait le nom SA : on la remet d'abord à l'état normal
-            if (labelAppliedSub >= 0 && labelAppliedSub != subId && labelApplied == 1) {
+            // La SIM de données a changé alors que l'ancienne portait un de nos noms : on la remet d'abord à l'état normal
+            if (labelAppliedSub >= 0 && labelAppliedSub != subId && labelApplied > 0) {
                 writeName(labelAppliedSub, originalKnown && originalOverride, originalKnown ? originalName : null);
                 labelApplied = 0;
             }
+            String wanted = kind == LinkClassifier.LABEL_SA ? SA_CARRIER_NAME
+                    : kind == LinkClassifier.LABEL_LTE_CA ? LTE_CA_CARRIER_NAME : null;
             PersistableBundle current = carrierConfigs.getConfigForSubId(subId);
             boolean currentOverride = current != null && current.getBoolean(KEY_NAME_OVERRIDE, false);
             String currentName = current == null ? null : current.getString(KEY_NAME_STRING);
-            boolean ours = currentOverride && SA_CARRIER_NAME.equals(currentName);
-            boolean legacy = currentOverride && java.util.Arrays.asList(LEGACY_SA_NAMES).contains(currentName);
-            if (sa) {
-                if (!ours) {
-                    if (!legacy) {            // l'ancien texte SA n'est pas un état d'origine à restaurer
+            boolean ours = currentOverride && isOurName(currentName);
+            if (wanted != null) {
+                if (!(currentOverride && wanted.equals(currentName))) {
+                    if (!ours) {          // un de nos noms (ou un ancien) n'est jamais un état d'origine à restaurer
                         originalKnown = true;
                         originalOverride = currentOverride;
                         originalName = currentName;
                     }
-                    writeName(subId, true, SA_CARRIER_NAME);
+                    writeName(subId, true, wanted);
                 }
-                labelApplied = 1;
-            } else {
-                if (ours || legacy) {
-                    // Restaure l'état d'avant, ou « pas d'override » si on ne le connaît plus (SystemUI redémarré entre-temps)
-                    writeName(subId, originalKnown && originalOverride, originalKnown ? originalName : null);
-                }
-                labelApplied = 0;
+            } else if (ours) {
+                // Restaure l'état d'avant, ou « pas d'override » si on ne le connaît plus (SystemUI redémarré entre-temps)
+                writeName(subId, originalKnown && originalOverride, originalKnown ? originalName : null);
             }
+            labelApplied = kind;
             labelAppliedSub = subId;
             labelNote = "";
-            if (diagnostics) log("Nom opérateur : " + (sa ? SA_CARRIER_NAME : "normal") + " (SIM " + subId + ")");
+            if (diagnostics) log("Nom opérateur : " + (wanted == null ? "normal" : wanted) + " (SIM " + subId + ")");
         } catch (java.lang.reflect.InvocationTargetException e) {
             Throwable cause = e.getCause() == null ? e : e.getCause();
             if (cause instanceof SecurityException) {
