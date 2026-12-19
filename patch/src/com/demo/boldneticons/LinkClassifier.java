@@ -150,9 +150,12 @@ final class LinkClassifier {
         if (lteAnchor) {
             boolean displayNsa = s.displayOverride == OVR_NR_NSA || s.displayOverride == OVR_NR_NSA_MMWAVE
                     || s.displayOverride == OVR_NR_ADVANCED;
+            boolean serviceNsa = s.nrState == 3;                                  // NR réellement connecté selon le modem
             boolean pccNsa = !nr.isEmpty() && (s.nrState < 0 || s.nrState == 3);
-            boolean serviceNsa = s.nrState == 3;
-            if (displayNsa || serviceNsa || pccNsa) {
+            // L'affichage Samsung dit « 5G » dès que la 5G est seulement disponible (NR non connecté) :
+            // ce n'est un indice qu'en dernier recours, quand ni le PCC ni le ServiceState ne renseignent
+            boolean hintOnly = !s.pccKnown && s.nrState < 0 && displayNsa;
+            if (serviceNsa || pccNsa || hintOnly) {
                 boolean n78 = false, n28 = false;
                 for (Cell c : nr) {
                     if (isN78(c)) n78 = true;
@@ -160,9 +163,9 @@ final class LinkClassifier {
                 }
                 if (n78) return new Decision(NORMAL, "LTE + NSA n78 (5G normale)");
                 if (n28) return new Decision(EVOLUTION, "LTE + NSA n28 (5G E)");
-                // Bande NR inconnue : largeurs de bande du ServiceState (une porteuse LTE fait au plus 20 MHz)
-                if (s.cellBwMaxKhz >= 40000) return new Decision(NORMAL, "LTE + NSA : porteuse large -> n78 inféré (5G normale)");
-                if (s.cellBwMaxKhz > 0) return new Decision(EVOLUTION, "LTE + NSA : aucune porteuse large -> n28 inféré (5G E)");
+                // NR connecté mais bande inconnue : largeurs de bande du ServiceState (une porteuse LTE fait au plus 20 MHz)
+                if (serviceNsa && s.cellBwMaxKhz >= 40000) return new Decision(NORMAL, "LTE + NSA : porteuse large -> n78 inféré (5G normale)");
+                if (serviceNsa && s.cellBwMaxKhz > 0) return new Decision(EVOLUTION, "LTE + NSA : aucune porteuse large -> n28 inféré (5G E)");
                 if (nr.isEmpty()) return new Decision(UNDECIDED, "NSA : PCC NR pas encore reçu");
                 return new Decision(NORMAL, "LTE + NSA bande NR inconnue (5G normale)");
             }

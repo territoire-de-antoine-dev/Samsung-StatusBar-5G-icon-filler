@@ -116,11 +116,21 @@ public class LinkClassifierTest {
         s = snap(13); s.nrState = 3; s.cells.add(lte(1, 1675, 455)); s.cells.add(nr(2, 0, 0, 90000, 2));
         check("NSA n78 bande masquée (mid 90 MHz) -> 5G normale", 0, s);
 
-        s = snap(13); s.displayOverride = 3; s.cellBwMaxKhz = 90000;
+        s = snap(13); s.nrState = 3; s.cellBwMaxKhz = 90000;
         check("NSA sans PCC NR, largeur 90 MHz -> n78 -> 5G normale", 0, s);
 
-        s = snap(13); s.displayOverride = 3; s.cellBwMaxKhz = 20000;
+        s = snap(13); s.nrState = 3; s.cellBwMaxKhz = 20000;
         check("NSA sans PCC NR, largeurs <= 20 MHz -> n28 -> 5G E", 2, s);
+
+        // Capture réelle : B3 + B1 agrégées, NR non connecté, Samsung affiche « 5G » (5G seulement disponible)
+        s = snap(13); s.displayOverride = 3; s.nrState = 2; s.cells.add(lte(1, 1675, 455)); s.cells.add(lte(2, 375, 455));
+        check("2 LTE, NR disponible non connecté, affichage Samsung 5G -> 4G+", 0, s); checkLabel("  nom 4Ge", LinkClassifier.LABEL_LTE_CA, s);
+
+        s = snap(13); s.displayOverride = 3; s.nrState = 2; s.cells.add(lte(1, 1675, 455)); s.cells.add(lte(2, 375, 455)); s.cells.add(lte(2, 6400, 12));
+        check("3 LTE, NR non connecté, affichage Samsung 5G -> 5G E", 2, s); checkLabel("  nom 4Ge", LinkClassifier.LABEL_LTE_CA, s);
+
+        s = snap(13); s.displayOverride = 3; s.nrState = 2; s.cells.add(lte(1, 1675, 455));
+        check("1 LTE, NR non connecté -> normal", 0, s); checkLabel("  pas de nom", 0, s);
 
         if (fails > 0) { System.out.println(fails + " test(s) en échec"); System.exit(1); }
         System.out.println("Tous les tests passent");
