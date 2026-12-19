@@ -24,6 +24,7 @@ final class LinkClassifier {
     static final int LABEL_NONE = 0;
     static final int LABEL_SA = 1;        // « Free 5G+ »
     static final int LABEL_LTE_CA = 2;    // « Free 4Ge »
+    static final int LABEL_LTE_CA_2 = 3;  // « Free 4Ge » + Samsung forcé à afficher sa vraie 4G+ (exactement 2 porteuses LTE)
 
     static final int RAT_LTE = 13;
     static final int RAT_LTE_CA = 19;
@@ -174,10 +175,10 @@ final class LinkClassifier {
                 return new Decision(EVOLUTION, "LTE agrégée x" + carriers + " (5G E)", LABEL_LTE_CA);
             }
             if (carriers == 2) {
-                return new Decision(NORMAL, "LTE agrégée x2 (4G+)", LABEL_LTE_CA);
+                return new Decision(NORMAL, "LTE agrégée x2 (4G+)", LABEL_LTE_CA_2);
             }
             if (!s.pccKnown && (s.displayOverride == OVR_LTE_CA || s.displayOverride == OVR_LTE_ADV_PRO)) {
-                return new Decision(NORMAL, "LTE CA (indice d'affichage, PCC absent) (4G+)", LABEL_LTE_CA);
+                return new Decision(NORMAL, "LTE CA (indice d'affichage, PCC absent) (4G+)", LABEL_LTE_CA_2);
             }
             return new Decision(NORMAL, "LTE simple");
         }

@@ -57,6 +57,10 @@ public final class N78Monitor {
     private static final long LABEL_MIN_INTERVAL_MS = 10_000;
     private static final String KEY_NAME_OVERRIDE = "carrier_name_override_bool";
     private static final String KEY_NAME_STRING = "carrier_name_string";
+    /** Quand la 5G n'est que « disponible », Samsung affiche « 5G » : on retire ces états pour qu'il dessine sa vraie 4G+. */
+    private static final String KEY_ICON_CONFIG = "5g_icon_configuration_string";
+    private static final String DEFAULT_ICON_CONFIG =
+            "connected_mmwave:5G_Plus,connected:5G,not_restricted_rrc_idle:5G,not_restricted_rrc_con:5G";
 
     private final Context context;
     private final boolean allowFree;   // conservé pour compatibilité (plus utilisé)
@@ -93,6 +97,8 @@ public final class N78Monitor {
     private volatile long labelWroteAt = 0;
     private volatile int labelApplied = -1;       // 0 = nom d'origine, 1 = nom SA, 2 = nom 4Ge, -1 = inconnu
     private volatile int labelKind = 0;           // nom voulu par la dernière décision
+    private String originalIconConfig = null;    // config d'icônes d'origine (capturée tant qu'elle contient not_restricted)
+    private boolean iconForcedApplied = false;
     private boolean originalKnown = false;
     private boolean originalOverride = false;
     private String originalName = null;
@@ -152,6 +158,7 @@ public final class N78Monitor {
         sb.append("\n").append(snapshotText());
         sb.append("\nNom opérateur : ").append(labelDisabled ? "indisponible (" + labelNote + ")"
                 : labelApplied == 1 ? SA_CARRIER_NAME : labelApplied == 2 ? LTE_CA_CARRIER_NAME
+                : labelApplied == 3 ? LTE_CA_CARRIER_NAME + " + 4G+ Samsung forcée"
                 : labelApplied == 0 ? "normal" : "pas encore appliqué");
         if (pccAt != 0) {
             sb.append("\nDernier PCC il y a ").append((SystemClock.elapsedRealtime() - pccAt) / 1000).append(" s");
@@ -553,7 +560,22 @@ public final class N78Monitor {
         return name != null && java.util.Arrays.asList(LEGACY_SA_NAMES).contains(name);
     }
 
-    /** Hors thread principal. N'écrit que les deux clés du nom ; ne touche jamais aux autres overrides (IMS, VoNR…). */
+    private static String withoutNotRestricted(String cfg) {
+        if (cfg == null) return null;
+        StringBuilder sb = new StringBuilder();
+        for (String token : cfg.split(",")) {
+            String t = token.trim();
+            if (t.isEmpty() || t.startsWith("not_restricted")) continue;
+            if (sb.length() > 0) sb.append(',');
+            sb.append(t);
+        }
+        return sb.length() == 0 ? null : sb.toString();
+    }
+
+    /**
+     * Hors thread principal. N'écrit que les clés du nom et de la config d'icônes 5G, en un seul appel ;
+     * ne touche jamais aux autres overrides (IMS, VoNR…). Non persistant : tout disparaît au redémarrage.
+     */
     private void applyLabel(int subId, int kind) {
         try {
             if (labelDisabled) return;
@@ -562,17 +584,32 @@ public final class N78Monitor {
             if (overrideConfig == null) {
                 overrideConfig = CarrierConfigManager.class.getMethod("overrideConfig", int.class, PersistableBundle.class);
             }
-            // La SIM de données a changé alors que l'ancienne portait un de nos noms : on la remet d'abord à l'état normal
-            if (labelAppliedSub >= 0 && labelAppliedSub != subId && labelApplied > 0) {
-                writeName(labelAppliedSub, originalKnown && originalOverride, originalKnown ? originalName : null);
+            // La SIM de données a changé : on remet l'ancienne dans son état d'origine d'abord
+            if (labelAppliedSub >= 0 && labelAppliedSub != subId && (labelApplied > 0 || iconForcedApplied)) {
+                PersistableBundle back = new PersistableBundle();
+                if (labelApplied > 0) {
+                    back.putBoolean(KEY_NAME_OVERRIDE, originalKnown && originalOverride);
+                    back.putString(KEY_NAME_STRING, originalKnown && originalName != null ? originalName : "");
+                }
+                if (iconForcedApplied) {
+                    back.putString(KEY_ICON_CONFIG, originalIconConfig != null ? originalIconConfig : DEFAULT_ICON_CONFIG);
+                    iconForcedApplied = false;
+                }
+                overrideConfig.invoke(carrierConfigs, labelAppliedSub, back);
+                labelWroteAt = SystemClock.elapsedRealtime();
                 labelApplied = 0;
             }
             String wanted = kind == LinkClassifier.LABEL_SA ? SA_CARRIER_NAME
-                    : kind == LinkClassifier.LABEL_LTE_CA ? LTE_CA_CARRIER_NAME : null;
+                    : (kind == LinkClassifier.LABEL_LTE_CA || kind == LinkClassifier.LABEL_LTE_CA_2) ? LTE_CA_CARRIER_NAME : null;
+            boolean wantIcon = kind == LinkClassifier.LABEL_LTE_CA_2;
             PersistableBundle current = carrierConfigs.getConfigForSubId(subId);
             boolean currentOverride = current != null && current.getBoolean(KEY_NAME_OVERRIDE, false);
             String currentName = current == null ? null : current.getString(KEY_NAME_STRING);
+            String currentIcon = current == null ? null : current.getString(KEY_ICON_CONFIG);
             boolean ours = currentOverride && isOurName(currentName);
+
+            PersistableBundle values = new PersistableBundle();
+            // --- nom d'opérateur
             if (wanted != null) {
                 if (!(currentOverride && wanted.equals(currentName))) {
                     if (!ours) {          // un de nos noms (ou un ancien) n'est jamais un état d'origine à restaurer
@@ -580,16 +617,40 @@ public final class N78Monitor {
                         originalOverride = currentOverride;
                         originalName = currentName;
                     }
-                    writeName(subId, true, wanted);
+                    values.putBoolean(KEY_NAME_OVERRIDE, true);
+                    values.putString(KEY_NAME_STRING, wanted);
                 }
             } else if (ours) {
-                // Restaure l'état d'avant, ou « pas d'override » si on ne le connaît plus (SystemUI redémarré entre-temps)
-                writeName(subId, originalKnown && originalOverride, originalKnown ? originalName : null);
+                values.putBoolean(KEY_NAME_OVERRIDE, originalKnown && originalOverride);
+                values.putString(KEY_NAME_STRING, originalKnown && originalName != null ? originalName : "");
+            }
+            // --- icône : Samsung dessine sa vraie 4G+ si la 5G « disponible » n'est plus un état d'icône
+            boolean currentHasAvailable = currentIcon != null && currentIcon.contains("not_restricted");
+            if (wantIcon) {
+                if (currentHasAvailable) {
+                    String stripped = withoutNotRestricted(currentIcon);
+                    if (stripped != null) {
+                        originalIconConfig = currentIcon;
+                        values.putString(KEY_ICON_CONFIG, stripped);
+                        iconForcedApplied = true;
+                    }
+                } else {
+                    iconForcedApplied = true;       // déjà sans « disponible »
+                }
+            } else if (!currentHasAvailable && currentIcon != null && (iconForcedApplied || labelApplied == -1)) {
+                // à restaurer (ou reste d'un SystemUI redémarré pendant l'état 4G+)
+                values.putString(KEY_ICON_CONFIG, originalIconConfig != null ? originalIconConfig : DEFAULT_ICON_CONFIG);
+                iconForcedApplied = false;
+            }
+            if (!values.isEmpty()) {
+                overrideConfig.invoke(carrierConfigs, subId, values);
+                labelWroteAt = SystemClock.elapsedRealtime();
             }
             labelApplied = kind;
             labelAppliedSub = subId;
             labelNote = "";
-            if (diagnostics) log("Nom opérateur : " + (wanted == null ? "normal" : wanted) + " (SIM " + subId + ")");
+            if (diagnostics) log("Nom opérateur : " + (wanted == null ? "normal" : wanted)
+                    + (wantIcon ? " + 4G+ Samsung forcée" : "") + " (SIM " + subId + ")");
         } catch (java.lang.reflect.InvocationTargetException e) {
             Throwable cause = e.getCause() == null ? e : e.getCause();
             if (cause instanceof SecurityException) {
@@ -606,15 +667,6 @@ public final class N78Monitor {
             log("Nom opérateur : erreur " + e);
             main.postDelayed(labelTask, 30_000);
         }
-    }
-
-    private void writeName(int subId, boolean override, String name)
-            throws java.lang.reflect.InvocationTargetException, IllegalAccessException {
-        PersistableBundle values = new PersistableBundle();
-        values.putBoolean(KEY_NAME_OVERRIDE, override);
-        values.putString(KEY_NAME_STRING, name == null ? "" : name);
-        overrideConfig.invoke(carrierConfigs, subId, values);
-        labelWroteAt = SystemClock.elapsedRealtime();
     }
 
     private void disableLabel(String why) {

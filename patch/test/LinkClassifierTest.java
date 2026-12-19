@@ -25,7 +25,7 @@ public class LinkClassifierTest {
         check("LTE 1 bande", 0, s);
 
         s = snap(13); s.cells.add(lte(1, 1650, 10)); s.cells.add(lte(2, 6400, 11));
-        check("LTE CA 2 bandes -> 4G+ (icône normale)", 0, s); checkLabel("  nom 4Ge", LinkClassifier.LABEL_LTE_CA, s);
+        check("LTE CA 2 bandes -> 4G+ (icône normale)", 0, s); checkLabel("  nom 4Ge", LinkClassifier.LABEL_LTE_CA_2, s);
 
         s = snap(19); s.cells.add(lte(1, 1650, 10)); s.cells.add(lte(2, 3050, 12)); s.cells.add(lte(2, 6400, 11));
         check("LTE CA 3 bandes -> 5G E", 2, s); checkLabel("  nom 4Ge", LinkClassifier.LABEL_LTE_CA, s);
@@ -76,7 +76,7 @@ public class LinkClassifierTest {
         check("hors service", 0, s);
 
         s = snap(13); s.pccKnown = false; s.displayOverride = 1;
-        check("CA via DisplayInfo (PCC jamais reçu) -> 4G+", 0, s); checkLabel("  nom 4Ge", LinkClassifier.LABEL_LTE_CA, s);
+        check("CA via DisplayInfo (PCC jamais reçu) -> 4G+", 0, s); checkLabel("  nom 4Ge", LinkClassifier.LABEL_LTE_CA_2, s);
 
         s = snap(13); s.pccKnown = true; s.displayOverride = 1; s.cells.add(lte(1, 1650, 10));
         check("DisplayInfo dit CA mais PCC dit 1 seule bande -> normal", 0, s);
@@ -124,7 +124,7 @@ public class LinkClassifierTest {
 
         // Capture réelle : B3 + B1 agrégées, NR non connecté, Samsung affiche « 5G » (5G seulement disponible)
         s = snap(13); s.displayOverride = 3; s.nrState = 2; s.cells.add(lte(1, 1675, 455)); s.cells.add(lte(2, 375, 455));
-        check("2 LTE, NR disponible non connecté, affichage Samsung 5G -> 4G+", 0, s); checkLabel("  nom 4Ge", LinkClassifier.LABEL_LTE_CA, s);
+        check("2 LTE, NR disponible non connecté, affichage Samsung 5G -> 4G+", 0, s); checkLabel("  nom 4Ge", LinkClassifier.LABEL_LTE_CA_2, s);
 
         s = snap(13); s.displayOverride = 3; s.nrState = 2; s.cells.add(lte(1, 1675, 455)); s.cells.add(lte(2, 375, 455)); s.cells.add(lte(2, 6400, 12));
         check("3 LTE, NR non connecté, affichage Samsung 5G -> 5G E", 2, s); checkLabel("  nom 4Ge", LinkClassifier.LABEL_LTE_CA, s);

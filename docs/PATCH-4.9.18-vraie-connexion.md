@@ -58,3 +58,7 @@ Quand l'icône passe en 5G+ (SA sur n78), le module écrit `carrier_name_overrid
 - Si SystemUI redémarre pendant que le nom SA est actif, il est nettoyé au premier calcul.
 - Si la permission est refusée, la fonction se désactive seule (voir « Nom opérateur » dans le rapport radio du module / log LSPosed).
 - Le texte est la constante `SA_CARRIER_NAME` dans `patch/src/com/demo/boldneticons/N78Monitor.java`.
+
+## 4G+ native de Samsung (exactement 2 porteuses LTE, sans NR connecté)
+
+Samsung dessine « 5G » dès que la 5G est seulement disponible. Pour que sa vraie icône 4G+ (celle que tu choisis dans l'app) s'affiche, le module retire temporairement les états `not_restricted_*` de `5g_icon_configuration_string` (override non persistant) tant que l'agrégation est de 2 porteuses LTE, puis restaure la valeur d'origine. Au plus une écriture de config toutes les 10 s ; tout disparaît au redémarrage du téléphone. À 3 porteuses ou plus, la config est restaurée (icône 5G E).
