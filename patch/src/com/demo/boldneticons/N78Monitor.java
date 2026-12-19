@@ -419,6 +419,10 @@ public final class N78Monitor {
         snap.registered = registered;
         snap.dataRat = registered ? rat : -1;
         snap.nrState = registered ? nr : -1;
+        int bwMax = 0;
+        int[] bws = ss.getCellBandwidths();
+        if (bws != null) for (int b : bws) if (b > bwMax && b != Integer.MAX_VALUE) bwMax = b;
+        snap.cellBwMaxKhz = bwMax;
         if (!registered || rat != LinkClassifier.RAT_NR) snap.idN78 = false;
         else if (idKnown) snap.idN78 = idN78;      // identité masquée : on garde la dernière valeur connue
     }
@@ -479,7 +483,7 @@ public final class N78Monitor {
     private String snapshotText() {
         return "RAT=" + snap.dataRat + " NR_STATE=" + snap.nrState
                 + " affichage=" + snap.displayNetwork + "/" + snap.displayOverride
-                + " id78=" + snap.idN78 + " cellules=" + describeCells();
+                + " id78=" + snap.idN78 + " bwMax=" + snap.cellBwMaxKhz + " cellules=" + describeCells();
     }
 
     private String describeCells() {

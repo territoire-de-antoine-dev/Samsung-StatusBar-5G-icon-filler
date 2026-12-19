@@ -61,6 +61,7 @@ final class LinkClassifier {
         int displayNetwork = -1;   // TelephonyDisplayInfo.getNetworkType
         int displayOverride = -1;  // TelephonyDisplayInfo.getOverrideNetworkType
         boolean pccKnown = false;  // au moins un callback PCC reçu
+        int cellBwMaxKhz = 0;      // plus grande largeur de bande des porteuses (ServiceState) ; une porteuse LTE fait au plus 20 MHz
         boolean idN78 = false;     // bande n78 lue dans l'identité de cellule du ServiceState (indépendant du PCC)
         List<Cell> cells = new ArrayList<>();
     }
@@ -79,7 +80,13 @@ final class LinkClassifier {
         if (c.rat != RAT_NR) return false;
         if (c.band == 28) return true;
         if (c.channel >= 151600 && c.channel <= 160600) return true;          // NR-ARFCN n28
-        return c.freqKhz >= 758000 && c.freqKhz <= 803000;
+        if (c.freqKhz >= 758000 && c.freqKhz <= 803000) return true;
+        boolean bandMasked = c.band <= 0 || c.band == Integer.MAX_VALUE;
+        boolean channelMasked = c.channel <= 0 || c.channel == Integer.MAX_VALUE;
+        if (!(bandMasked && channelMasked)) return false;
+        // Samsung masque parfois la bande : porteuse bande basse, ou étroite (<= 30 MHz) hors mid-band = n28
+        if (c.freqRange == 1) return true;
+        return c.freqRange != 2 && c.bandwidthKhz > 0 && c.bandwidthKhz <= 30000;
     }
 
     static boolean isN78(Cell c) {
@@ -153,8 +160,11 @@ final class LinkClassifier {
                 }
                 if (n78) return new Decision(NORMAL, "LTE + NSA n78 (5G normale)");
                 if (n28) return new Decision(EVOLUTION, "LTE + NSA n28 (5G E)");
+                // Bande NR inconnue : largeurs de bande du ServiceState (une porteuse LTE fait au plus 20 MHz)
+                if (s.cellBwMaxKhz >= 40000) return new Decision(NORMAL, "LTE + NSA : porteuse large -> n78 inféré (5G normale)");
+                if (s.cellBwMaxKhz > 0) return new Decision(EVOLUTION, "LTE + NSA : aucune porteuse large -> n28 inféré (5G E)");
                 if (nr.isEmpty()) return new Decision(UNDECIDED, "NSA : PCC NR pas encore reçu");
-                return new Decision(NORMAL, "LTE + NSA hors n78/n28 (5G normale)");
+                return new Decision(NORMAL, "LTE + NSA bande NR inconnue (5G normale)");
             }
             int carriers = distinctCount(lte);
             if (carriers >= 3) {

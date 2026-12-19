@@ -107,6 +107,21 @@ public class LinkClassifierTest {
         s.cells.add(nr(2, 78, 640000, 90000, 2)); s.nrState = 3;
         check("3 LTE + NSA n78 -> 5G normale", 0, s);
 
+        s = snap(13); s.nrState = 3; s.cells.add(lte(1, 1675, 455)); s.cells.add(nr(2, 0, 0, 15000, 1));
+        check("NSA n28 bande masquée (plage basse) -> 5G E", 2, s);
+
+        s = snap(13); s.nrState = 3; s.cells.add(lte(1, 1675, 455)); s.cells.add(nr(2, 0, 0, 15000, 0));
+        check("NSA n28 bande masquée (largeur 15 MHz) -> 5G E", 2, s);
+
+        s = snap(13); s.nrState = 3; s.cells.add(lte(1, 1675, 455)); s.cells.add(nr(2, 0, 0, 90000, 2));
+        check("NSA n78 bande masquée (mid 90 MHz) -> 5G normale", 0, s);
+
+        s = snap(13); s.displayOverride = 3; s.cellBwMaxKhz = 90000;
+        check("NSA sans PCC NR, largeur 90 MHz -> n78 -> 5G normale", 0, s);
+
+        s = snap(13); s.displayOverride = 3; s.cellBwMaxKhz = 20000;
+        check("NSA sans PCC NR, largeurs <= 20 MHz -> n28 -> 5G E", 2, s);
+
         if (fails > 0) { System.out.println(fails + " test(s) en échec"); System.exit(1); }
         System.out.println("Tous les tests passent");
     }
