@@ -135,13 +135,13 @@ public class LinkClassifierTest {
 
         // ---- détection multi-sources de l'agrégation LTE (PCC Samsung incomplet) ----
         s = snap(13); s.cells.add(lte(1, 1650, 10)); s.lteBwCount = 2;
-        check("PCC = 1 porteuse, 2 largeurs seules (1 indice) -> vraie 4G", 4, s); checkLabel("  4G+ forcée", LinkClassifier.LABEL_LTE_CA_2, s);
+        check("PCC = 1 porteuse, 2 largeurs seules (1 indice) -> vraie 4G", 4, s); checkLabel("  pas de 4G+ forcée (1 seul indice)", LinkClassifier.LABEL_ICON_ONLY, s);
 
         s = snap(13); s.cells.add(lte(1, 1650, 10)); s.lteBwCount = 3;
-        check("PCC = 1 porteuse, 3 largeurs seules (1 indice) -> vraie 4G", 4, s); checkLabel("  nom 4Ge", LinkClassifier.LABEL_LTE_CA, s);
+        check("PCC = 1 porteuse, 3 largeurs seules (1 indice) -> vraie 4G", 4, s); checkLabel("  pas de nom 4Ge (1 seul indice)", LinkClassifier.LABEL_ICON_ONLY, s);
 
         s = snap(13); s.cells.add(lte(1, 1650, 10)); s.usingCa = true;
-        check("isUsingCarrierAggregation seul (1 indice) -> vraie 4G", 4, s); checkLabel("  4G+ forcée", LinkClassifier.LABEL_LTE_CA_2, s);
+        check("isUsingCarrierAggregation seul (1 indice) -> vraie 4G", 4, s); checkLabel("  pas de 4G+ forcée (1 seul indice)", LinkClassifier.LABEL_ICON_ONLY, s);
 
         s = snap(13); s.cells.add(lte(1, 1650, 10)); s.displayOverride = 1;
         checkLabel("DisplayInfo LTE_CA seul, PCC 1 bande -> vraie 4G", LinkClassifier.LABEL_ICON_ONLY, s);
