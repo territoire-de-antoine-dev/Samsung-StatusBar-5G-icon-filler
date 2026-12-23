@@ -533,7 +533,8 @@ public final class N78Monitor {
     }
 
     static String label(int m) {
-        return m == LinkClassifier.ADVANCED ? "5G+ (n78 SA)" : m == LinkClassifier.EVOLUTION ? "5G E" : "normal";
+        return m == LinkClassifier.ADVANCED ? "5G+ (n78 SA)" : m == LinkClassifier.EVOLUTION ? "5G E"
+                : m == LinkClassifier.LTE_PLUS ? "4G+ (LTE agrégée)" : m == LinkClassifier.LTE_PLAIN ? "4G (vraie LTE)" : "normal";
     }
 
     // ------------------------------------------------------------------ nom d'opérateur en 5G+ (SA)

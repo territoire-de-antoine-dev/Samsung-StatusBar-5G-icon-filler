@@ -20,6 +20,8 @@ final class LinkClassifier {
     static final int NORMAL = 0;
     static final int ADVANCED = 1;
     static final int EVOLUTION = 2;
+    static final int LTE_PLUS = 3;    // dessine l'icône 4G+ (2 porteuses LTE, aucun NR connecté)
+    static final int LTE_PLAIN = 4;   // dessine la vraie 4G (1 porteuse, aucun NR connecté)
 
     static final int LABEL_NONE = 0;
     static final int LABEL_SA = 1;        // « Free 5G+ »
@@ -191,9 +193,9 @@ final class LinkClassifier {
                 return new Decision(EVOLUTION, "LTE agrégée x" + carriers + " (5G E)", LABEL_LTE_CA);
             }
             if (carriers == 2) {
-                return new Decision(NORMAL, "LTE agrégée x2 (4G+)", LABEL_LTE_CA_2);
+                return new Decision(LTE_PLUS, "LTE agrégée x2 (4G+)", LABEL_LTE_CA_2);
             }
-            return new Decision(NORMAL, "LTE simple (vraie 4G)", LABEL_ICON_ONLY);
+            return new Decision(LTE_PLAIN, "LTE simple (vraie 4G)", LABEL_ICON_ONLY);
         }
 
         return new Decision(NORMAL, "autre techno");
