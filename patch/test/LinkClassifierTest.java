@@ -79,7 +79,7 @@ public class LinkClassifierTest {
         check("CA via DisplayInfo (PCC jamais reçu) -> 4G+", 3, s); checkLabel("  nom 4Ge", LinkClassifier.LABEL_LTE_CA_2, s);
 
         s = snap(13); s.pccKnown = true; s.displayOverride = 1; s.cells.add(lte(1, 1650, 10));
-        check("DisplayInfo dit CA mais PCC dit 1 seule bande -> 4G+", 3, s);
+        check("DisplayInfo LTE_CA seul + PCC 1 bande -> vraie 4G", 4, s);
 
         s = snap(20); s.pccKnown = false; s.idN78 = true;
         check("SA sans PCC mais identité n78 -> 5G+", 1, s);
@@ -135,16 +135,16 @@ public class LinkClassifierTest {
 
         // ---- détection multi-sources de l'agrégation LTE (PCC Samsung incomplet) ----
         s = snap(13); s.cells.add(lte(1, 1650, 10)); s.lteBwCount = 2;
-        check("PCC = 1 porteuse mais ServiceState annonce 2 largeurs -> 4G+", 3, s); checkLabel("  4G+ forcée", LinkClassifier.LABEL_LTE_CA_2, s);
+        check("PCC = 1 porteuse, 2 largeurs seules (1 indice) -> vraie 4G", 4, s); checkLabel("  4G+ forcée", LinkClassifier.LABEL_LTE_CA_2, s);
 
         s = snap(13); s.cells.add(lte(1, 1650, 10)); s.lteBwCount = 3;
-        check("PCC = 1 porteuse mais ServiceState annonce 3 largeurs -> 5G E", 2, s); checkLabel("  nom 4Ge", LinkClassifier.LABEL_LTE_CA, s);
+        check("PCC = 1 porteuse, 3 largeurs seules (1 indice) -> vraie 4G", 4, s); checkLabel("  nom 4Ge", LinkClassifier.LABEL_LTE_CA, s);
 
         s = snap(13); s.cells.add(lte(1, 1650, 10)); s.usingCa = true;
-        check("isUsingCarrierAggregation seul -> 4G+", 3, s); checkLabel("  4G+ forcée", LinkClassifier.LABEL_LTE_CA_2, s);
+        check("isUsingCarrierAggregation seul (1 indice) -> vraie 4G", 4, s); checkLabel("  4G+ forcée", LinkClassifier.LABEL_LTE_CA_2, s);
 
         s = snap(13); s.cells.add(lte(1, 1650, 10)); s.displayOverride = 1;
-        checkLabel("DisplayInfo LTE_CA + PCC 1 bande -> 4G+", LinkClassifier.LABEL_LTE_CA_2, s);
+        checkLabel("DisplayInfo LTE_CA seul, PCC 1 bande -> vraie 4G", LinkClassifier.LABEL_ICON_ONLY, s);
 
         s = snap(19); s.pccKnown = true;
         checkLabel("RAT LTE_CA (19), PCC vide, aucun indice -> vraie 4G", LinkClassifier.LABEL_ICON_ONLY, s);
@@ -157,6 +157,23 @@ public class LinkClassifierTest {
 
         s = snap(13); s.nrState = 0; s.cells.add(lte(1, 1650, 10)); s.displayOverride = 3;
         check("SIB2 / override NSA sans NR connecté -> vraie 4G, pas de 5G", 4, s); checkLabel("  Samsung ne dessine plus 5G", LinkClassifier.LABEL_ICON_ONLY, s);
+
+
+        // ---- faux positif « LTE+ fantôme » : ADV_PRO = flag SIB2 (5Ge), pas une agrégation ----
+        s = snap(13); s.cells.add(lte(1, 1675, 455)); s.displayOverride = 2; s.nrState = 0;
+        check("override LTE_ADVANCED_PRO (SIB2) + 1 porteuse -> vraie 4G", 4, s);
+
+        s = snap(13); s.cells.add(lte(1, 1675, 455)); s.displayOverride = 2; s.usingCa = true;
+        check("ADV_PRO ne compte pas : seul usingCa -> vraie 4G", 4, s);
+
+        s = snap(13); s.cells.add(lte(1, 1675, 455)); s.lteBwCount = 2; s.usingCa = true;
+        check("2 indices indépendants (largeurs + CA) -> 4G+", 3, s);
+
+        s = snap(13); s.cells.add(lte(1, 1675, 455)); s.usingCa = true; s.displayOverride = 1;
+        check("2 indices (CA + DisplayInfo LTE_CA) -> 4G+", 3, s);
+
+        s = snap(13); s.cells.add(lte(1, 1675, 455)); s.cells.add(lte(2, 375, 455));
+        check("B3 + B1 vus dans le PCC -> 4G+", 3, s);
 
         if (fails > 0) { System.out.println(fails + " test(s) en échec"); System.exit(1); }
         System.out.println("Tous les tests passent");

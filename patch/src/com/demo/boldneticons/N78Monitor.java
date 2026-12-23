@@ -615,7 +615,7 @@ public final class N78Monitor {
             }
             String wanted = kind == LinkClassifier.LABEL_SA ? SA_CARRIER_NAME
                     : (kind == LinkClassifier.LABEL_LTE_CA || kind == LinkClassifier.LABEL_LTE_CA_2) ? LTE_CA_CARRIER_NAME : null;
-            boolean wantIcon = kind == LinkClassifier.LABEL_LTE_CA_2 || kind == LinkClassifier.LABEL_ICON_ONLY;
+            boolean wantIcon = kind == LinkClassifier.LABEL_LTE_CA_2;   // 4G+ native : seulement en agrégation confirmée
             PersistableBundle current = carrierConfigs.getConfigForSubId(subId);
             boolean currentOverride = current != null && current.getBoolean(KEY_NAME_OVERRIDE, false);
             String currentName = current == null ? null : current.getString(KEY_NAME_STRING);

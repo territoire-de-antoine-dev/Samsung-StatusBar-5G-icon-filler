@@ -134,10 +134,14 @@ final class LinkClassifier {
      * le modem / l'OS déclarent une agrégation.
      */
     static int lteCarriers(Snapshot s, List<Cell> lte) {
-        int carriers = distinctCount(lte);                       // PCC
-        carriers = Math.max(carriers, s.lteBwCount);             // largeurs de bande du ServiceState
-        boolean displayCa = s.displayOverride == OVR_LTE_CA || s.displayOverride == OVR_LTE_ADV_PRO;
-        if (carriers < 2 && (s.usingCa || displayCa)) carriers = 2;   // CA déclarée par l'OS/le modem
+        int carriers = distinctCount(lte);                       // PCC : source la plus directe
+        if (carriers >= 2) return carriers;
+        // Indices secondaires : un seul ne suffit JAMAIS (faux positifs). OVR_LTE_ADV_PRO n'est volontairement
+        // PAS un indice : c'est le « 5G E » déclenché par le flag SIB2 (upperLayerIndication), pas une CA.
+        boolean displayCa = s.displayOverride == OVR_LTE_CA;
+        int weak = (s.lteBwCount >= 2 ? 1 : 0) + (s.usingCa ? 1 : 0) + (displayCa ? 1 : 0);
+        if (weak >= 2) return Math.max(2, s.lteBwCount);
+        if (!s.pccKnown && displayCa) return 2;                  // PCC indisponible : DisplayInfo LTE_CA est la seule source
         return carriers;
     }
 
