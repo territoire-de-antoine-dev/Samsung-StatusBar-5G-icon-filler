@@ -24,6 +24,7 @@ final class LinkClassifier {
     static final int LABEL_NONE = 0;
     static final int LABEL_SA = 1;        // « Free 5G+ »
     static final int LABEL_LTE_CA = 2;    // « Free 4Ge »
+    static final int LABEL_ICON_ONLY = 4; // pas de nom, mais Samsung ne dessine plus la fausse « 5G disponible »
     static final int LABEL_LTE_CA_2 = 3;  // « Free 4Ge » + Samsung forcé à afficher sa vraie 4G+ (exactement 2 porteuses LTE)
 
     static final int RAT_LTE = 13;
@@ -63,6 +64,8 @@ final class LinkClassifier {
         int displayOverride = -1;  // TelephonyDisplayInfo.getOverrideNetworkType
         boolean pccKnown = false;  // au moins un callback PCC reçu
         int cellBwMaxKhz = 0;      // plus grande largeur de bande des porteuses (ServiceState) ; une porteuse LTE fait au plus 20 MHz
+        int lteBwCount = 0;        // nombre de porteuses annoncées par ServiceState.getCellBandwidths() (indépendant du PCC)
+        boolean usingCa = false;   // ServiceState.isUsingCarrierAggregation()
         boolean idN78 = false;     // bande n78 lue dans l'identité de cellule du ServiceState (indépendant du PCC)
         List<Cell> cells = new ArrayList<>();
     }
@@ -123,6 +126,19 @@ final class LinkClassifier {
         return keys.size() + anonymous;
     }
 
+    /**
+     * Nombre de porteuses LTE agrégées, en croisant PLUSIEURS sources (Samsung ne liste pas toujours
+     * les cellules secondaires dans le PCC) : on prend le maximum, sans jamais descendre sous 2 si
+     * le modem / l'OS déclarent une agrégation.
+     */
+    static int lteCarriers(Snapshot s, List<Cell> lte) {
+        int carriers = distinctCount(lte);                       // PCC
+        carriers = Math.max(carriers, s.lteBwCount);             // largeurs de bande du ServiceState
+        boolean displayCa = s.displayOverride == OVR_LTE_CA || s.displayOverride == OVR_LTE_ADV_PRO;
+        if (carriers < 2 && (s.usingCa || displayCa)) carriers = 2;   // CA déclarée par l'OS/le modem
+        return carriers;
+    }
+
     static Decision decide(Snapshot s) {
         if (!s.registered) return new Decision(NORMAL, "hors service");
 
@@ -162,25 +178,22 @@ final class LinkClassifier {
                     if (isN78(c)) n78 = true;
                     else if (isN28(c)) n28 = true;
                 }
-                if (n78) return new Decision(NORMAL, "LTE + NSA n78 (5G normale)");
-                if (n28) return new Decision(EVOLUTION, "LTE + NSA n28 (5G E)");
+                if (n78) return new Decision(NORMAL, "LTE + NSA n78 (5G normale)", LABEL_ICON_ONLY);
+                if (n28) return new Decision(EVOLUTION, "LTE + NSA n28 (5G E)", LABEL_ICON_ONLY);
                 // NR connecté mais bande inconnue : largeurs de bande du ServiceState (une porteuse LTE fait au plus 20 MHz)
                 if (serviceNsa && s.cellBwMaxKhz >= 40000) return new Decision(NORMAL, "LTE + NSA : porteuse large -> n78 inféré (5G normale)");
                 if (serviceNsa && s.cellBwMaxKhz > 0) return new Decision(EVOLUTION, "LTE + NSA : aucune porteuse large -> n28 inféré (5G E)");
                 if (nr.isEmpty()) return new Decision(UNDECIDED, "NSA : PCC NR pas encore reçu");
                 return new Decision(NORMAL, "LTE + NSA bande NR inconnue (5G normale)");
             }
-            int carriers = distinctCount(lte);
+            int carriers = lteCarriers(s, lte);
             if (carriers >= 3) {
                 return new Decision(EVOLUTION, "LTE agrégée x" + carriers + " (5G E)", LABEL_LTE_CA);
             }
             if (carriers == 2) {
                 return new Decision(NORMAL, "LTE agrégée x2 (4G+)", LABEL_LTE_CA_2);
             }
-            if (!s.pccKnown && (s.displayOverride == OVR_LTE_CA || s.displayOverride == OVR_LTE_ADV_PRO)) {
-                return new Decision(NORMAL, "LTE CA (indice d'affichage, PCC absent) (4G+)", LABEL_LTE_CA_2);
-            }
-            return new Decision(NORMAL, "LTE simple");
+            return new Decision(NORMAL, "LTE simple (vraie 4G)", LABEL_ICON_ONLY);
         }
 
         return new Decision(NORMAL, "autre techno");

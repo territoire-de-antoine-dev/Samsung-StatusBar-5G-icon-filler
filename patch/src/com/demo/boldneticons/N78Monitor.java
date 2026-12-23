@@ -397,6 +397,8 @@ public final class N78Monitor {
         }
     }
 
+    private Method usingCaMethod;   // ServiceState.isUsingCarrierAggregation() : API masquée, lue par réflexion
+
     private void readServiceState(ServiceState ss) {
         int rat = -1;
         int nr = -1;
@@ -427,9 +429,20 @@ public final class N78Monitor {
         snap.dataRat = registered ? rat : -1;
         snap.nrState = registered ? nr : -1;
         int bwMax = 0;
+        int bwCount = 0;
         int[] bws = ss.getCellBandwidths();
-        if (bws != null) for (int b : bws) if (b > bwMax && b != Integer.MAX_VALUE) bwMax = b;
+        if (bws != null) for (int b : bws) {
+            if (b > 0 && b != Integer.MAX_VALUE) bwCount++;
+            if (b > bwMax && b != Integer.MAX_VALUE) bwMax = b;
+        }
         snap.cellBwMaxKhz = bwMax;
+        snap.lteBwCount = bwCount;
+        boolean ca = false;
+        try {
+            if (usingCaMethod == null) usingCaMethod = ServiceState.class.getMethod("isUsingCarrierAggregation");
+            ca = (Boolean) usingCaMethod.invoke(ss);
+        } catch (ReflectiveOperationException | RuntimeException | LinkageError ignored) { }
+        snap.usingCa = ca;
         if (!registered || rat != LinkClassifier.RAT_NR) snap.idN78 = false;
         else if (idKnown) snap.idN78 = idN78;      // identité masquée : on garde la dernière valeur connue
     }
@@ -490,7 +503,7 @@ public final class N78Monitor {
     private String snapshotText() {
         return "RAT=" + snap.dataRat + " NR_STATE=" + snap.nrState
                 + " affichage=" + snap.displayNetwork + "/" + snap.displayOverride
-                + " id78=" + snap.idN78 + " bwMax=" + snap.cellBwMaxKhz + " cellules=" + describeCells();
+                + " id78=" + snap.idN78 + " bwMax=" + snap.cellBwMaxKhz + " bwN=" + snap.lteBwCount + " CA=" + snap.usingCa + " cellules=" + describeCells();
     }
 
     private String describeCells() {
@@ -601,7 +614,7 @@ public final class N78Monitor {
             }
             String wanted = kind == LinkClassifier.LABEL_SA ? SA_CARRIER_NAME
                     : (kind == LinkClassifier.LABEL_LTE_CA || kind == LinkClassifier.LABEL_LTE_CA_2) ? LTE_CA_CARRIER_NAME : null;
-            boolean wantIcon = kind == LinkClassifier.LABEL_LTE_CA_2;
+            boolean wantIcon = kind == LinkClassifier.LABEL_LTE_CA_2 || kind == LinkClassifier.LABEL_ICON_ONLY;
             PersistableBundle current = carrierConfigs.getConfigForSubId(subId);
             boolean currentOverride = current != null && current.getBoolean(KEY_NAME_OVERRIDE, false);
             String currentName = current == null ? null : current.getString(KEY_NAME_STRING);
