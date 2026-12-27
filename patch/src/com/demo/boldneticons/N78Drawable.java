@@ -152,19 +152,21 @@ public final class N78Drawable extends Drawable implements Drawable.Callback {
         dst.setVisible(isVisible(), false);
     }
 
+    /**
+     * Dessine l'icône à sa taille d'origine (celle d'une icône stock), centrée dans la zone.
+     * Avant : réduction proportionnelle à la zone de l'icône « 5G » d'origine → icônes 4G+/4G trop petites,
+     * comme avec « réserver de l'espace pour les flèches ».
+     */
     private static void fit(Drawable d, Rect bounds) {
         int w = d.getIntrinsicWidth();
         int h = d.getIntrinsicHeight();
-        if (w <= 0 || h <= 0 || bounds.isEmpty() || (w == bounds.width() && h == bounds.height())) {
+        if (w <= 0 || h <= 0 || bounds.isEmpty()) {
             d.setBounds(bounds);
             return;
         }
-        float scale = Math.min(bounds.width() / (float) w, bounds.height() / (float) h);
-        int dw = Math.max(1, Math.min(bounds.width(), Math.round(w * scale)));
-        int dh = Math.max(1, Math.min(bounds.height(), Math.round(h * scale)));
-        int left = bounds.left + (bounds.width() - dw) / 2;
-        int top = bounds.top + (bounds.height() - dh) / 2;
-        d.setBounds(left, top, left + dw, top + dh);
+        int left = bounds.left + (bounds.width() - w) / 2;
+        int top = bounds.top + (bounds.height() - h) / 2;
+        d.setBounds(left, top, left + w, top + h);
     }
 
     private void updateChildBounds(Rect b) { for (Drawable d : art) fit(d, b); }

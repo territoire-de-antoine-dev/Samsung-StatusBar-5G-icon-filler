@@ -55,6 +55,8 @@ public final class N78Monitor {
     private static final long LABEL_DELAY_MS = 1000;
     /** Au plus une écriture de config opérateur toutes les 10 s (chaque écriture recharge la config télécom). */
     private static final long LABEL_MIN_INTERVAL_MS = 10_000;
+    /** PLMN de Free Mobile (SIM) : le nom « Free … » n'est écrit que pour une SIM Free, jamais pour un autre opérateur. */
+    private static final String[] FREE_PLMNS = { "20815", "20816" };
     private static final String KEY_NAME_OVERRIDE = "carrier_name_override_bool";
     private static final String KEY_NAME_STRING = "carrier_name_string";
     /** Quand la 5G n'est que « disponible », Samsung affiche « 5G » : on retire ces états pour qu'il dessine sa vraie 4G+. */
@@ -102,6 +104,13 @@ public final class N78Monitor {
     private boolean originalKnown = false;
     private boolean originalOverride = false;
     private String originalName = null;
+    // v4.9.19 : état d'origine mémorisé PAR SIM, SIM Free reconnue, signature pour ignorer les événements identiques
+    private final java.util.HashMap<Integer, Object[]> origs = new java.util.HashMap<>();
+    private volatile boolean labelAppliedFree = false;
+    private volatile boolean nameWritten = false;
+    private int simRetries = 0;
+    private long lastSig = 0;
+    private int watchdogTicks = 0;
 
     private volatile int mode = LinkClassifier.NORMAL;
     private volatile int painted = -1;
@@ -157,6 +166,7 @@ public final class N78Monitor {
         sb.append("\nDernier dessin ").append(painted < 0 ? "non observé" : label(painted));
         sb.append("\n").append(snapshotText());
         sb.append("\nNom opérateur : ").append(labelDisabled ? "indisponible (" + labelNote + ")"
+                : (!nameWritten && labelApplied >= 0) ? "normal" + (labelAppliedFree ? "" : " (SIM non Free)")
                 : labelApplied == 1 ? SA_CARRIER_NAME : labelApplied == 2 ? LTE_CA_CARRIER_NAME
                 : labelApplied == 3 ? LTE_CA_CARRIER_NAME + " + 4G+ Samsung forcée"
                 : labelApplied == 0 ? "normal" : "pas encore appliqué");
@@ -260,7 +270,7 @@ public final class N78Monitor {
 
     // ------------------------------------------------------------------ fiabilité : relecture et veille
 
-    private static final long WATCHDOG_MS = 45_000;
+    private static final long WATCHDOG_MS = 60_000;
     private long retryDelay = 3_000;
 
     /** Nouvel essai tant que l'état reste indécis, et second contrôle après un réveil. */
@@ -274,8 +284,9 @@ public final class N78Monitor {
     private final Runnable watchdog = () -> guard("veille", () -> {
         if (suspended || pinned == null) return;
         pullState();
-        resubscribePcc();
-        recompute("veille");
+        // Réabonnement PCC (coûteux) : seulement si aucun PCC n'est encore connu, sinon toutes les 5 veilles
+        if (!snap.pccKnown || ++watchdogTicks % 5 == 0) resubscribePcc();
+        recomputeIfChanged("veille");
         scheduleWatchdog();
     });
 
@@ -343,6 +354,7 @@ public final class N78Monitor {
         snap.displayOverride = -1;
         snap.pccKnown = false;
         snap.cells = new ArrayList<>();
+        lastSig = 0;
         setMode(LinkClassifier.NORMAL);
     }
 
@@ -366,7 +378,7 @@ public final class N78Monitor {
             guard("service", () -> {
                 if (radioCb != this) return;
                 readServiceState(serviceState);
-                recompute("ServiceState");
+                recomputeIfChanged("ServiceState");
             });
         }
 
@@ -375,7 +387,7 @@ public final class N78Monitor {
                 if (radioCb != this) return;
                 snap.displayNetwork = info.getNetworkType();
                 snap.displayOverride = info.getOverrideNetworkType();
-                recompute("DisplayInfo");
+                recomputeIfChanged("DisplayInfo");
             });
         }
     }
@@ -392,7 +404,7 @@ public final class N78Monitor {
                 pccAt = SystemClock.elapsedRealtime();
                 snap.cells = cells;
                 snap.pccKnown = true;
-                recompute("PCC");
+                recomputeIfChanged("PCC");
             });
         }
     }
@@ -465,7 +477,30 @@ public final class N78Monitor {
 
     private final Runnable reevaluate = () -> guard("réévaluation", () -> recompute("délai"));
 
+    private static long mix(long h, long v) { return (h ^ v) * 0x100000001b3L; }
+
+    /** Empreinte de tout ce qui entre dans la décision : même empreinte = même décision. */
+    private long signature() {
+        long h = 0xcbf29ce484222325L;
+        h = mix(h, snap.registered ? 1 : 0); h = mix(h, snap.dataRat); h = mix(h, snap.nrState);
+        h = mix(h, snap.displayNetwork); h = mix(h, snap.displayOverride); h = mix(h, snap.pccKnown ? 1 : 0);
+        h = mix(h, snap.cellBwMaxKhz); h = mix(h, snap.lteBwCount); h = mix(h, snap.usingCa ? 1 : 0);
+        h = mix(h, snap.idN78 ? 1 : 0);
+        for (LinkClassifier.Cell c : snap.cells) {
+            h = mix(h, c.rat); h = mix(h, c.role); h = mix(h, c.band); h = mix(h, c.channel);
+            h = mix(h, c.pci); h = mix(h, c.bandwidthKhz); h = mix(h, c.freqRange); h = mix(h, c.freqKhz);
+        }
+        return h == 0 ? 1 : h;
+    }
+
+    /** Callbacks radio : rien à recalculer si l'état est identique au dernier traité (économie CPU/batterie). */
+    private void recomputeIfChanged(String cause) {
+        if (undecidedSince == 0 && signature() == lastSig) return;
+        recompute(cause);
+    }
+
     private void recompute(String cause) {
+        lastSig = signature();
         LinkClassifier.Decision d = LinkClassifier.decide(snap);
         int target = d.mode;
         main.removeCallbacks(reevaluate);
@@ -547,11 +582,34 @@ public final class N78Monitor {
         main.postDelayed(labelTask, LABEL_DELAY_MS);
     }
 
+    private static String simOperator(TelephonyManager tm) {
+        try {
+            String op = tm == null ? null : tm.getSimOperator();
+            return op == null ? "" : op;
+        } catch (RuntimeException e) {
+            return "";
+        }
+    }
+
+    private static boolean isFreePlmn(String op) {
+        for (String f : FREE_PLMNS) if (f.equals(op)) return true;
+        return false;
+    }
+
     private void updateLabel() {
         if (labelDisabled || suspended || sub < 0) return;
         final int subId = sub;
         final int kind = labelKind;
-        if (labelAppliedSub == subId && labelApplied == kind) return;
+        String op = simOperator(pinned);
+        if (op.isEmpty() && simRetries < 10) {      // SIM pas encore chargée : on attend avant de décider
+            simRetries++;
+            main.removeCallbacks(labelTask);
+            main.postDelayed(labelTask, 3000);
+            return;
+        }
+        simRetries = 0;
+        final boolean free = isFreePlmn(op);
+        if (labelAppliedSub == subId && labelApplied == kind && labelAppliedFree == free) return;
         long wait = labelWroteAt + LABEL_MIN_INTERVAL_MS - SystemClock.elapsedRealtime();
         if (wait > 0) {                       // écrit il y a peu : on regroupe les oscillations
             main.removeCallbacks(labelTask);
@@ -566,7 +624,7 @@ public final class N78Monitor {
                 return t;
             });
         }
-        labelExec.execute(() -> applyLabel(subId, kind));
+        labelExec.execute(() -> applyLabel(subId, kind, free));
     }
 
     private static boolean isOurName(String name) {
@@ -586,11 +644,37 @@ public final class N78Monitor {
         return sb.length() == 0 ? null : sb.toString();
     }
 
+    private void restoreName(int subId, PersistableBundle out) {
+        Object[] o = origs.get(subId);
+        out.putBoolean(KEY_NAME_OVERRIDE, o != null && (Boolean) o[0]);
+        out.putString(KEY_NAME_STRING, o != null && o[1] != null ? (String) o[1] : "");
+    }
+
+    /** Retire notre nom sur toute autre SIM active (l'override est lié au slot : une SIM échangée en hérite). */
+    private void sweepOthers(int keep) {
+        try {
+            int[] ids = subscriptions == null ? null : subscriptions.getActiveSubscriptionIdList();
+            if (ids == null) return;
+            for (int id : ids) {
+                if (id == keep) continue;
+                PersistableBundle cfg = carrierConfigs.getConfigForSubId(id);
+                if (cfg == null || !cfg.getBoolean(KEY_NAME_OVERRIDE, false) || !isOurName(cfg.getString(KEY_NAME_STRING))) continue;
+                PersistableBundle back = new PersistableBundle();
+                restoreName(id, back);
+                overrideConfig.invoke(carrierConfigs, id, back);
+                labelWroteAt = SystemClock.elapsedRealtime();
+            }
+        } catch (Throwable t) {
+            log("Nettoyage des autres SIM : " + t);
+        }
+    }
+
     /**
      * Hors thread principal. N'écrit que les clés du nom et de la config d'icônes 5G, en un seul appel ;
      * ne touche jamais aux autres overrides (IMS, VoNR…). Non persistant : tout disparaît au redémarrage.
+     * Le nom « Free … » n'est écrit que si la SIM de données est une SIM Free ; sinon il est retiré.
      */
-    private void applyLabel(int subId, int kind) {
+    private void applyLabel(int subId, int kind, boolean free) {
         try {
             if (labelDisabled) return;
             if (carrierConfigs == null) carrierConfigs = context.getSystemService(CarrierConfigManager.class);
@@ -598,22 +682,26 @@ public final class N78Monitor {
             if (overrideConfig == null) {
                 overrideConfig = CarrierConfigManager.class.getMethod("overrideConfig", int.class, PersistableBundle.class);
             }
-            // La SIM de données a changé : on remet l'ancienne dans son état d'origine d'abord
-            if (labelAppliedSub >= 0 && labelAppliedSub != subId && (labelApplied > 0 || iconForcedApplied)) {
-                PersistableBundle back = new PersistableBundle();
-                if (labelApplied > 0) {
-                    back.putBoolean(KEY_NAME_OVERRIDE, originalKnown && originalOverride);
-                    back.putString(KEY_NAME_STRING, originalKnown && originalName != null ? originalName : "");
+            // La SIM de données a changé : on remet l'ancienne dans son état d'origine d'abord (sans jamais bloquer la suite)
+            if (labelAppliedSub >= 0 && labelAppliedSub != subId && (nameWritten || iconForcedApplied)) {
+                try {
+                    PersistableBundle back = new PersistableBundle();
+                    if (nameWritten) restoreName(labelAppliedSub, back);
+                    if (iconForcedApplied) {
+                        back.putString(KEY_ICON_CONFIG, originalIconConfig != null ? originalIconConfig : DEFAULT_ICON_CONFIG);
+                    }
+                    overrideConfig.invoke(carrierConfigs, labelAppliedSub, back);
+                    labelWroteAt = SystemClock.elapsedRealtime();
+                } catch (Throwable t) {
+                    log("Restauration de l'ancienne SIM (" + labelAppliedSub + ") impossible : " + t);
                 }
-                if (iconForcedApplied) {
-                    back.putString(KEY_ICON_CONFIG, originalIconConfig != null ? originalIconConfig : DEFAULT_ICON_CONFIG);
-                    iconForcedApplied = false;
-                }
-                overrideConfig.invoke(carrierConfigs, labelAppliedSub, back);
-                labelWroteAt = SystemClock.elapsedRealtime();
+                iconForcedApplied = false;
+                nameWritten = false;
                 labelApplied = 0;
             }
-            String wanted = kind == LinkClassifier.LABEL_SA ? SA_CARRIER_NAME
+            sweepOthers(subId);
+            String wanted = !free ? null
+                    : kind == LinkClassifier.LABEL_SA ? SA_CARRIER_NAME
                     : (kind == LinkClassifier.LABEL_LTE_CA || kind == LinkClassifier.LABEL_LTE_CA_2) ? LTE_CA_CARRIER_NAME : null;
             boolean wantIcon = kind == LinkClassifier.LABEL_LTE_CA_2;   // 4G+ native : seulement en agrégation confirmée
             PersistableBundle current = carrierConfigs.getConfigForSubId(subId);
@@ -626,17 +714,12 @@ public final class N78Monitor {
             // --- nom d'opérateur
             if (wanted != null) {
                 if (!(currentOverride && wanted.equals(currentName))) {
-                    if (!ours) {          // un de nos noms (ou un ancien) n'est jamais un état d'origine à restaurer
-                        originalKnown = true;
-                        originalOverride = currentOverride;
-                        originalName = currentName;
-                    }
+                    if (!ours) origs.put(subId, new Object[]{currentOverride, currentName});   // état d'origine de CETTE SIM
                     values.putBoolean(KEY_NAME_OVERRIDE, true);
                     values.putString(KEY_NAME_STRING, wanted);
                 }
             } else if (ours) {
-                values.putBoolean(KEY_NAME_OVERRIDE, originalKnown && originalOverride);
-                values.putString(KEY_NAME_STRING, originalKnown && originalName != null ? originalName : "");
+                restoreName(subId, values);
             }
             // --- icône : Samsung dessine sa vraie 4G+ si la 5G « disponible » n'est plus un état d'icône
             boolean currentHasAvailable = currentIcon != null && currentIcon.contains("not_restricted");
@@ -662,8 +745,10 @@ public final class N78Monitor {
             }
             labelApplied = kind;
             labelAppliedSub = subId;
+            labelAppliedFree = free;
+            nameWritten = wanted != null;
             labelNote = "";
-            if (diagnostics) log("Nom opérateur : " + (wanted == null ? "normal" : wanted)
+            if (diagnostics) log("Nom opérateur : " + (wanted == null ? "normal" + (free ? "" : " (SIM non Free)") : wanted)
                     + (wantIcon ? " + 4G+ Samsung forcée" : "") + " (SIM " + subId + ")");
         } catch (java.lang.reflect.InvocationTargetException e) {
             Throwable cause = e.getCause() == null ? e : e.getCause();
