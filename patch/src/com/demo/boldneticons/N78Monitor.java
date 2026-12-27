@@ -653,9 +653,11 @@ public final class N78Monitor {
     /** Retire notre nom sur toute autre SIM active (l'override est lié au slot : une SIM échangée en hérite). */
     private void sweepOthers(int keep) {
         try {
-            int[] ids = subscriptions == null ? null : subscriptions.getActiveSubscriptionIdList();
-            if (ids == null) return;
-            for (int id : ids) {
+            java.util.List<android.telephony.SubscriptionInfo> infos =
+                    subscriptions == null ? null : subscriptions.getActiveSubscriptionInfoList();
+            if (infos == null) return;
+            for (android.telephony.SubscriptionInfo info : infos) {
+                int id = info.getSubscriptionId();
                 if (id == keep) continue;
                 PersistableBundle cfg = carrierConfigs.getConfigForSubId(id);
                 if (cfg == null || !cfg.getBoolean(KEY_NAME_OVERRIDE, false) || !isOurName(cfg.getString(KEY_NAME_STRING))) continue;
