@@ -109,6 +109,7 @@ public final class N78Monitor {
     private volatile boolean labelAppliedFree = false;
     private volatile boolean nameWritten = false;
     private int simRetries = 0;
+    private ArrowScan arrows;
     private long lastSig = 0;
     private int watchdogTicks = 0;
 
@@ -196,6 +197,12 @@ public final class N78Monitor {
         subscriptions.addOnSubscriptionsChangedListener(context.getMainExecutor(), subsListener);
         bind();
         registerScreenReceiver();
+        try {
+            arrows = new ArrowScan(context, main, diagnostics);
+            arrows.request();
+        } catch (Throwable t) {
+            log("Masquage des flèches indisponible : " + t);
+        }
     }
 
     // ------------------------------------------------------------------ pause écran éteint
@@ -335,6 +342,7 @@ public final class N78Monitor {
         log("Suivi SIM data " + id + " · " + state);
         recompute("liaison");
         scheduleLabel();
+        if (arrows != null) arrows.request();   // nouvelle SIM : les vues mobiles peuvent avoir été recréées
     }
 
     private void unbind() {
