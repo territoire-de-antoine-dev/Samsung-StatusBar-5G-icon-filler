@@ -44,7 +44,10 @@ jobs:
       - name: Compiler et dexer le patch
         run: |
           mkdir -p build/classes build/dex
-          javac --release 17 -Xlint:-deprecation -d build/classes -cp "$ANDROID_JAR" patch/src/com/demo/boldneticons/*.java
+          if ! javac --release 17 -Xlint:-deprecation -d build/classes -cp "$ANDROID_JAR" patch/src/com/demo/boldneticons/*.java > build/javac.log 2>&1; then
+            grep -A2 "error:" build/javac.log | head -40 | while IFS= read -r l; do echo "::error::$l"; done
+            exit 1
+          fi
           "$BT/d8" --release --min-api 31 --lib "$ANDROID_JAR" --output build/dex $(find build/classes -name '*.class')
           ls -l build/dex
 
