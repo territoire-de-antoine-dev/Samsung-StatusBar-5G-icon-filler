@@ -110,6 +110,7 @@ public final class N78Monitor {
     private volatile boolean nameWritten = false;
     private int simRetries = 0;
     private ArrowScan arrows;
+    private int lastScanSub = -2;
     private long lastSig = 0;
     private int watchdogTicks = 0;
 
@@ -277,7 +278,7 @@ public final class N78Monitor {
 
     // ------------------------------------------------------------------ fiabilité : relecture et veille
 
-    private static final long WATCHDOG_MS = 60_000;
+    private static final long WATCHDOG_MS = 300_000;
     private long retryDelay = 3_000;
 
     /** Nouvel essai tant que l'état reste indécis, et second contrôle après un réveil. */
@@ -292,7 +293,7 @@ public final class N78Monitor {
         if (suspended || pinned == null) return;
         pullState();
         // Réabonnement PCC (coûteux) : seulement si aucun PCC n'est encore connu, sinon toutes les 5 veilles
-        if (!snap.pccKnown || ++watchdogTicks % 5 == 0) resubscribePcc();
+        if (!snap.pccKnown || ++watchdogTicks % 6 == 0) resubscribePcc();
         recomputeIfChanged("veille");
         scheduleWatchdog();
     });
@@ -342,7 +343,7 @@ public final class N78Monitor {
         log("Suivi SIM data " + id + " · " + state);
         recompute("liaison");
         scheduleLabel();
-        if (arrows != null) arrows.request();   // nouvelle SIM : les vues mobiles peuvent avoir été recréées
+        if (arrows != null && id != lastScanSub) { lastScanSub = id; arrows.request(); }   // seulement pour une SIM différente
     }
 
     private void unbind() {

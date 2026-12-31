@@ -28,7 +28,10 @@ final class ArrowScan {
     private final boolean diagnostics;
     private boolean hide;
     private int lines;
+    private boolean dumping;
     private int hidden;
+    private int passes;
+    private boolean dumped;
     private final Runnable pass = this::run;
 
     ArrowScan(Context context, Handler main, boolean diagnostics) {
@@ -40,9 +43,9 @@ final class ArrowScan {
     /** Programme trois passages (les vues de la barre d'état apparaissent après le démarrage). */
     void request() {
         main.removeCallbacks(pass);
-        main.postDelayed(pass, 4_000);
-        main.postDelayed(pass, 15_000);
-        main.postDelayed(pass, 45_000);
+        passes = 0;
+        main.postDelayed(pass, 5_000);
+        main.postDelayed(pass, 30_000);
     }
 
     private boolean readHide() {
@@ -57,9 +60,12 @@ final class ArrowScan {
     private void run() {
         try {
             hide = readHide();
-            if (!hide && !diagnostics) return;
+            passes++;
+            if (!hide && !diagnostics) { main.removeCallbacks(pass); return; }   // rien à faire : on annule les passages suivants
+            boolean dump = diagnostics && !dumped;
             lines = 0;
             hidden = 0;
+            dumping = dump;
             Class<?> wmg = Class.forName("android.view.WindowManagerGlobal");
             Object inst = wmg.getMethod("getInstance").invoke(null);
             String[] names = (String[]) wmg.getMethod("getViewRootNames").invoke(inst);
@@ -68,7 +74,8 @@ final class ArrowScan {
                 View root = (View) wmg.getMethod("getRootView", String.class).invoke(inst, name);
                 if (root != null) walk(root, "", 0);
             }
-            if (diagnostics) N78Monitor.log("[arrowscan] vues parcourues, flèches masquées : " + hidden);
+            if (dump) { dumped = true; N78Monitor.log("[arrowscan] vues parcourues, flèches masquées : " + hidden); }
+            if (passes >= 2 || (hidden == 0 && !diagnostics)) main.removeCallbacks(pass);
         } catch (Throwable t) {
             N78Monitor.log("[arrowscan] erreur : " + t);
         }
@@ -100,7 +107,7 @@ final class ArrowScan {
         String p = id.isEmpty() ? path : (path.isEmpty() ? id : path + "/" + id);
         String lp = p.toLowerCase(Locale.ROOT);
         if (lp.contains("mobile") || lp.contains("signal")) {
-            if (diagnostics && lines < MAX_LINES) {
+            if (dumping && lines < MAX_LINES) {
                 lines++;
                 ViewGroup.LayoutParams l = v.getLayoutParams();
                 String drawable = v instanceof ImageView && ((ImageView) v).getDrawable() != null
